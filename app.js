@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v159';
+  const BUILD = 'v160';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -2378,11 +2378,83 @@
     return foodLoading;
   }
 
-  const segBar = () => `<div class="tabs" role="tablist">
+  const SEG_ORDER = ['toilet', 'food', 'parking'];
+  let segPrev = 'toilet';                              // 上一次嘅分頁（用嚟做 rubber 動畫起點）
+
+  const segBar = () => `<div class="tabs rtabs" role="tablist">
+      <span class="rthumb" aria-hidden="true"></span>
       <button class="tab${nearTab === 'toilet' ? ' on' : ''}" data-seg="toilet" role="tab" aria-selected="${nearTab === 'toilet'}">洗手間</button>
       <button class="tab${nearTab === 'food' ? ' on' : ''}" data-seg="food" role="tab" aria-selected="${nearTab === 'food'}">食肆</button>
       <button class="tab${nearTab === 'parking' ? ' on' : ''}" data-seg="parking" role="tab" aria-selected="${nearTab === 'parking'}">泊車</button>
     </div>`;
+
+  /* Rubber segmented control（React Bits 嘅 rubber-segment 做法，純 CSS/JS 版）：
+     1) 先將 thumb 拉長覆蓋「起點 → 終點」兩個 tab（stretch）
+     2) 150ms 後收窄到目標，用彈性 easing 做橡筋回彈（squash）
+     選中文字同 thumb 位置同步，唔用 transform 以免同 sticky 打架。 */
+  function rubberTabs(fromTab) {
+    const wrap = document.querySelector('.rtabs');
+    if (!wrap) return;
+    const thumb = wrap.querySelector('.rthumb');
+    const btns = [...wrap.querySelectorAll('.tab')];
+    if (!thumb || btns.length < 2) return;
+    const idx = Math.max(0, SEG_ORDER.indexOf(nearTab));
+    const from = Math.max(0, SEG_ORDER.indexOf(fromTab || nearTab));
+    const rel = el => {
+      const t = wrap.getBoundingClientRect(), r = el.getBoundingClientRect();
+      return { l: r.left - t.left, r: r.right - t.left };
+    };
+    const S = btns.map(rel);
+    if (!S[idx] || S[idx].r - S[idx].l < 1) return;      // 未 layout 好就唔動
+    const a = S[from], b = S[idx];
+    const L = Math.min(a.l, b.l), R = Math.max(a.r, b.r);
+    const put = (x0, x1) => { thumb.style.left = x0 + 'px'; thumb.style.width = Math.max(0, x1 - x0) + 'px'; };
+
+    /* 先寫死最終位置（任何情況都唔會錯位），再手動 tween 一段「拉長 → 彈返」。
+       用 setTimeout 驅動而唔用 rAF／WAAPI：背景 tab 同某啲 webview 會凍結動畫時鐘，
+       但 timer 照跑，所以唔會卡喺半途。 */
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    thumb.style.transition = 'none';
+    if (from === idx || reduce) { put(b.l, b.r); return; }
+    const F = 24;                                        // 24 格 × 16ms ≈ 380ms（唔靠時鐘，凍結環境都行完）
+    const easeOut = t => 1 - Math.pow(1 - t, 3);
+    const easeBack = t => { const c1 = 1.16, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+    const aW = a.r - a.l, uW = R - L, bW = b.r - b.l;
+    let f = 0;
+    setTimeout(() => put(b.l, b.r), 900);                 // 保險：timer 被 throttle 都一定停喺終點
+    const step = () => {
+      f += 1;
+      const p = Math.min(1, f / F);
+      let l, w;
+      if (p < 0.42) {
+        const t = easeOut(p / 0.42);
+        l = a.l + (L - a.l) * t;
+        w = aW + (uW - aW) * t;
+      } else {
+        const t = easeBack((p - 0.42) / 0.58);
+        l = L + (b.l - L) * t;
+        w = uW + (bW - uW) * t;
+      }
+      put(l, l + w);
+      if (f < F) setTimeout(step, 16); else put(b.l, b.r);
+    };
+    step();
+
+    if (!rubberTabs._bound) {
+      rubberTabs._bound = true;
+      window.addEventListener('resize', () => {
+        const w = document.querySelector('.rtabs');
+        if (!w) return;
+        const th = w.querySelector('.rthumb');
+        const el = w.querySelectorAll('.tab')[Math.max(0, SEG_ORDER.indexOf(nearTab))];
+        if (!th || !el) return;
+        const g = rel(el);
+        th.style.transition = 'none';
+        th.style.left = g.l + 'px';
+        th.style.width = (g.r - g.l) + 'px';
+      }, { passive: true });
+    }
+  }
 
   async function renderToilets() {
     clearInterval(parkTimer); parkTimer = null;       // 離開泊車頁就唔好再 poll
@@ -2392,7 +2464,13 @@
       ${segBar()}
       <div id="nearbody"><div class="empty">載入中…</div></div>`;
     document.getElementById('back').onclick = () => (history.length > 1 ? history.back() : (location.hash = '#/saved'));
-    $view.querySelectorAll('[data-seg]').forEach(b => b.onclick = () => { nearTab = b.dataset.seg; renderToilets(); });
+    $view.querySelectorAll('[data-seg]').forEach(b => b.onclick = () => {
+      if (nearTab === b.dataset.seg) return;
+      nearTab = b.dataset.seg;
+      renderToilets();
+    });
+    rubberTabs(segPrev);
+    segPrev = nearTab;
     const body = document.getElementById('nearbody');
     if (nearTab === 'food') return renderFood(body, here, simTag);
     if (nearTab === 'parking') return renderParking(body, here, simTag);

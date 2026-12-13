@@ -616,3 +616,30 @@ html[data-skin="wise"] .searchbox input:focus{border-color:var(--ink); outline:n
   html[data-skin="wise"] .subtabs .subtab.on,
   html[data-skin="wise"] .ss-b.on{color:#0e0f0c}
 }
+
+/* ---- P8 rubber segment（React Bits rubber-segment 效果，純 CSS/JS）---- */
+:root{ --seg-bg:#e7ecf2; --seg-thumb:#ffffff; --seg-radius:12px; --seg-shadow:0 1px 2px rgba(16,32,44,.14) }
+@media (prefers-color-scheme: dark){
+  :root{ --seg-bg:#1b2430; --seg-thumb:#2a3542; --seg-shadow:0 1px 2px rgba(0,0,0,.45) }
+}
+html[data-skin="chase"]{ --seg-bg:#eef2f8; --seg-thumb:#ffffff; --seg-radius:6px; --seg-shadow:0 1px 2px rgba(0,0,0,.10) }
+@media (prefers-color-scheme: dark){
+  html[data-skin="chase"]{ --seg-bg:#0f2b52; --seg-thumb:#16457c; --seg-shadow:none }
+}
+html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999px; --seg-shadow:none }
+@media (prefers-color-scheme: dark){
+  html[data-skin="wise"]{ --seg-bg:#23301a; --seg-thumb:#2f4024; --seg-shadow:none }
+}
+.rtabs{position:relative; display:flex; gap:0; padding:3px; margin:0 0 12px;
+  background:var(--seg-bg); border:0; border-radius:var(--seg-radius); overflow:hidden}
+.rtabs .rthumb{position:absolute; top:3px; bottom:3px; left:3px; width:0; z-index:0;
+  background:var(--seg-thumb); border-radius:calc(var(--seg-radius) - 3px);
+  box-shadow:var(--seg-shadow); pointer-events:none; will-change:left,width}
+.rtabs .tab{position:relative; z-index:1; flex:1; margin:0; border:0; border-bottom:0; background:none;
+  padding:9px 4px; font:inherit; font-size:13.5px; font-weight:600; color:var(--ink2);
+  border-radius:calc(var(--seg-radius) - 3px); cursor:pointer; flex-direction:row; gap:0}
+.rtabs .tab.on{color:var(--ink); font-weight:700; border-bottom-color:transparent}
+.rtabs .tab:active{opacity:.75}
+@media (prefers-reduced-motion: reduce){
+  .rtabs .rthumb{transition:none !important}
+}

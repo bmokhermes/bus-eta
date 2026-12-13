@@ -167,6 +167,16 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - **24px pill**：按鈕、卡片；chips 用 pill；輸入框 12px
 - 深色：canvas `#0e0f0c`、card `#191b16`
 
+## P8 分頁改 rubber segment（v160）
+
+參考 [React Bits · Rubber Segment](https://reactbits.dev/micro/rubber-segment)，純 CSS/JS 重寫（app 無 React／無 build step）：
+
+- 白 thumb 喺 track 上滑動；轉分頁時先**拉長**覆蓋「起點 → 終點」兩個 tab（42% 時間），再用 `easeOutBack` **彈返**目標（有 overshoot，約 265 呢個位掠過再落 254）
+- 幾何用 `getBoundingClientRect()` 相對 track 量，`:root` token `--seg-bg / --seg-thumb / --seg-radius` 跟 skin 變（default 12px、Chase 6px、Wise 999px pill）
+- **先寫死最終位置**再播動畫；動畫用**幀數計**（唔靠 `performance.now()`／rAF），另加 900ms 保險 → 被 throttle／凍結都唔會卡喺半途
+- `prefers-reduced-motion: reduce` → 直接跳位，唔播
+- 實測（390px）：`17/304 → 17/354（最長）→ 131/242 → 248/125 → 265/108（overshoot）→ 254/119` 對齊目標
+
 ## P8 附近：三大類改成分頁（v157）
 
 - `洗手間｜食肆｜泊車` 由三個大方塊掣 → **tab bar**（底線指示，active 用 `--accent-ink` 2px underline）
