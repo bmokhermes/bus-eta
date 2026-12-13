@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v150';
+  const BUILD = 'v151';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -234,7 +234,8 @@
     const map = new Map();
     const add = (route, dir, st, dest, eta, rmk, src, mi) => {
       const k = route + '|' + dir;                    // merge service-type variants of one direction
-      if (!map.has(k)) map.set(k, { key: k, co: g.co, route, dir, dest, etas: [], si: mi });
+      if (!map.has(k)) map.set(k, { key: k, co: g.co, route, dir, dest, etas: [], si: mi, siSet: new Set() });
+      if (mi != null) map.get(k).siSet.add(mi);
       if (eta || rmk) map.get(k).etas.push({ eta: eta || null, rmk: rmk || '', src });
     };
 
@@ -255,6 +256,18 @@
     }));
 
     const rows = [...map.values()];
+    /* 邊個方向：睇邊幾個月台返到呢條線（並行 fetch 唔可以靠「邊個先寫入」，會唔穩定）。
+       多數月台方向一致就用佢；分歧就當判斷唔到。 */
+    for (const r of rows) {
+      const cnt = new Map();
+      for (const i of (r.siSet || [])) {
+        const d = memberDir(i);
+        if (d) cnt.set(d, (cnt.get(d) || 0) + 1);
+      }
+      let best = '', bn = 0;
+      for (const [k, v] of cnt) if (v > bn) { best = k; bn = v; }
+      r.side = best;
+    }
     for (const r of rows) {
       r.rmk = (r.etas.find(e => e.rmk) || {}).rmk || '';
       const sorted = r.etas.filter(e => e.eta).sort((a, b) => new Date(a.eta) - new Date(b.eta));
@@ -941,9 +954,12 @@
     };
   }
 
-  function renderStop(key, hl) {
+  function renderStop(key, hl, sideIds) {
     const g = GROUP_BY_KEY.get(key);
     if (!g) { location.hash = '#/search'; return; }
+    /* 由「只收藏某方向」嘅卡入嚟（?m=ids）→ 一入嚟就淨係顯示嗰個方向 */
+    const wantIds = (sideIds || '').split(',').filter(Boolean);
+    const startDir = wantIds.length ? savedSide(g, wantIds) : '';
     hlCtx = hl ? { groupKey: key, hl, until: Date.now() + HL_MS } : null;
     pinCtx = hl ? { groupKey: key, key: hl } : null;
     const d = groupDist(g);
@@ -987,7 +1003,8 @@
         loadGroupRows(g, '');
       };
     });
-    if (stopFilter.key !== key) stopFilter = { key, dir: '' };
+    if (wantIds.length) stopFilter = { key, dir: startDir };
+    else if (stopFilter.key !== key) stopFilter = { key, dir: '' };
     paintFilter();
     loadGroupRows(g, hl);
   }
@@ -1004,6 +1021,31 @@
     const pinned = pinCtx && pinCtx.groupKey === g.key ? pinCtx.key : '';
     try {
       const rows = await fetchGroup(g);
+      /* 每個 route|dir 屬於邊個方向：由 static 資料（邊幾個月台有呢條線）決定。
+         ETA API 有時漏一個月台，靠佢判斷方向會一時一樣，所以唔用。 */
+      const sideVotes = new Map();
+      for (const m of g.members) {
+        const d = memberDir(m);
+        if (!d) continue;
+        for (const rk of STOP_ROUTES[m]) {
+          const rr = ROUTE_BY_KEY.get(rk);
+          if (!rr) continue;
+          const kk = rr.r + '|' + rr.b;
+          if (!sideVotes.has(kk)) sideVotes.set(kk, new Map());
+          sideVotes.get(kk).set(d, (sideVotes.get(kk).get(d) || 0) + 1);
+        }
+      }
+      const sideOf = kk => {
+        const c = sideVotes.get(kk);
+        if (!c) return '';
+        let b = '', bn = 0, tie = false;
+        for (const [d, v] of c) {
+          if (v > bn) { b = d; bn = v; tie = false; }
+          else if (v === bn) tie = true;
+        }
+        return tie ? '' : b;                 // 兩個方向都有份＝判斷唔到
+      };
+      for (const r of rows) r.side = sideOf(r.key) || '';
       // Citybus omits routes that are not running, so a special route like 694S would vanish
       // from the stop page entirely. Add every route that serves this stop, ETA or not.
       const have = new Set(rows.map(r => r.key));
@@ -1012,7 +1054,7 @@
         if (have.has(key)) continue;
         have.add(key);
         const mi = g.members.find(m => STOP_ROUTES[m].includes(sr.k));
-        rows.push({ key, co: g.co, route: sr.r, dir: sr.b, dest: labels(sr).d, etas: [], rmk: '今日／而家冇班次', next: Infinity, static: true, si: mi });
+        rows.push({ key, co: g.co, route: sr.r, dir: sr.b, dest: labels(sr).d, etas: [], rmk: '今日／而家冇班次', next: Infinity, static: true, si: mi, side: mi != null ? memberDir(mi) : '' });
       }
       rows.sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity)
         || a.route.localeCompare(b.route, 'en', { numeric: true })
@@ -1042,7 +1084,7 @@
         const buckets = new Map(sides.map(x => [x.dir, []]));
         const rest = [];
         for (const r of ordered) {
-          const d = r.si != null ? memberDir(r.si) : '';
+          const d = r.side || (r.si != null ? memberDir(r.si) : '');
           (buckets.has(d) ? buckets.get(d) : rest).push(r);
         }
         const head = (dir, n, ids) => `<li class="sechead" data-dir="${esc(dir)}">
@@ -3205,7 +3247,7 @@
       const arg = decodeURIComponent(raw);
       const params = new URLSearchParams(qs || '');
       setPid(m[1] === 'stop' ? 'P3' : 'P4');
-      if (m[1] === 'stop') renderStop(arg, params.get('h') || '');
+      if (m[1] === 'stop') renderStop(arg, params.get('h') || '', params.get('m') || '');
       else renderRoute(arg, params.get('s') || '');
       return;
     }
@@ -3308,7 +3350,11 @@
     }
 
     const link = e.target.closest('[data-g]');
-    if (link) { location.hash = '#/stop/' + encodeURIComponent(link.dataset.g); return; }
+    if (link) {
+      const mm = link.dataset.m ? '?m=' + encodeURIComponent(link.dataset.m) : '';
+      location.hash = '#/stop/' + encodeURIComponent(link.dataset.g) + mm;
+      return;
+    }
   });
 
   $refresh.onclick = async () => {
