@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v156';
+  const BUILD = 'v157';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -2335,10 +2335,10 @@
     return foodLoading;
   }
 
-  const segBar = () => `<div class="seg">
-      <button class="segbtn${nearTab === 'toilet' ? ' on' : ''}" data-seg="toilet">洗手間</button>
-      <button class="segbtn${nearTab === 'food' ? ' on' : ''}" data-seg="food">食肆</button>
-      <button class="segbtn${nearTab === 'parking' ? ' on' : ''}" data-seg="parking">泊車</button>
+  const segBar = () => `<div class="tabs" role="tablist">
+      <button class="tab${nearTab === 'toilet' ? ' on' : ''}" data-seg="toilet" role="tab" aria-selected="${nearTab === 'toilet'}">洗手間</button>
+      <button class="tab${nearTab === 'food' ? ' on' : ''}" data-seg="food" role="tab" aria-selected="${nearTab === 'food'}">食肆</button>
+      <button class="tab${nearTab === 'parking' ? ' on' : ''}" data-seg="parking" role="tab" aria-selected="${nearTab === 'parking'}">泊車</button>
     </div>`;
 
   async function renderToilets() {
@@ -2535,13 +2535,15 @@
   const parkFee = p => (!p.price && p.fee ? (p.fee.length > 52 ? p.fee.slice(0, 52) + '…' : p.fee) : '');
 
   async function renderParking(box, here, simTag) {
-    const vehBar = () => `<div class="seg parkveh">${PARK_VEHS.map(([k, l]) =>
-      `<button class="segbtn${parkVeh === k ? ' on' : ''}" data-veh="${k}">${l}</button>`).join('')}</div>`;
+    /* 子分類（車種）放喺「泊車」分頁裏面，唔好再浮喺卡片外面 */
+    const vehBar = () => `<div class="subtabs">${PARK_VEHS.map(([k, l]) =>
+      `<button class="subtab${parkVeh === k ? ' on' : ''}" data-veh="${k}">${l}</button>`).join('')}</div>`;
     box.innerHTML = `<div class="card"><div class="setrow"><div class="grow">
         <div class="setlabel">${here ? '附近' : '全港'}${Parking.VEH[parkVeh]}停車場${here ? '（按步行距離）' : ''}</div>
         <div class="meta">運輸署開放數據 · 空位每分鐘更新${simTag}</div>
-      </div></div></div>
+      </div></div>
       ${vehBar()}
+      </div>
       <div id="plist"><div class="empty">載入停車場資料…</div></div>`;
     box.querySelectorAll('[data-veh]').forEach(b => b.onclick = () => { parkVeh = b.dataset.veh; renderToilets(); });
 
