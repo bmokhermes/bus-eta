@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v155';
+  const BUILD = 'v156';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -488,23 +488,34 @@
   }
 
   /** 只有「同一個名有幾個站、而且方向分得開」先標，否則唔加（唔好嘈）。 */
-  function dirTag(g) {
-    const nk = g.co + '|' + g.name;
-    const same = NAME_CLUSTERS.get(nk) || 0;
-    if (same >= 2) {
-      const dirs = nameDirs(nk);
-      if (!dirs) return '';
-      const i = (NAME_GROUPS.get(nk) || []).indexOf(g);
-      return i >= 0 && dirs[i] ? ` <span class="dirchip">${dirs[i]}</span>` : '';
+  /** 呢個站自己嘅行車方向（唔理有冇同名站）：圓平均夠集中（r≥0.55）就用，
+      散就用眾數（該方位 ≥50% 路線先算）。計唔到就回空字串。 */
+  function groupDirLabel(g) {
+    /* 先用「各月台方向嘅眾數」：一個站合併咗兩邊月台時，平均方位會變成
+       「中間」方向（南＋東 → 東南），同段頭顯示唔一致。 */
+    const cnt = new Map();
+    for (const i of g.members) {
+      const d = memberDir(i);
+      if (d) cnt.set(d, (cnt.get(d) || 0) + 1);
     }
-    /* 單月台站：如果個名喺全港（包括跨公司）有重複，就補返自己嘅方向，
-       否則兩個同名站望落一模一樣，分唔清。 */
-    if (g.members.length === 1 && (NAME_ALL.get(g.name) || 0) >= 2) {
+    let best = '', bn = 0, tie = false;
+    for (const [k, v] of cnt) {
+      if (v > bn) { best = k; bn = v; tie = false; }
+      else if (v === bn) tie = true;
+    }
+    if (best && !tie) return best;
+    if (!best) {
       const d = groupDir(g);
-      const lbl = d.r >= 0.55 && d.dir ? d.dir : (d.mshare >= 0.5 ? d.mode : '');
-      return lbl ? ` <span class="dirchip">${lbl}</span>` : '';
+      if (d.r >= 0.55 && d.dir) return d.dir;
+      return d.mshare >= 0.5 ? d.mode : '';
     }
-    return '';
+    return '';                     // 月台一半一半：唔標，免得講錯
+  }
+
+  /** 任何站都標方向（v156）：同名站靠佢分辨，獨名站就當係「呢個站係邊個方向」。 */
+  function dirTag(g) {
+    const lbl = groupDirLabel(g);
+    return lbl ? ` <span class="dirchip">${lbl}</span>` : '';
   }
 
   function groupDist(g) {
@@ -1022,7 +1033,7 @@
       const st = document.getElementById('star');
       const chip = document.getElementById('dirchip');
       if (st) st.classList.toggle('on', isStopSaved(key));
-      if (chip) { chip.textContent = cur; chip.hidden = !cur; }
+      if (chip) { const t = cur || groupDirLabel(g); chip.textContent = t; chip.hidden = !t; }
       if (!box) return;
       box.querySelectorAll('.ss-b').forEach(x => x.classList.toggle('on', (x.dataset.f || '') === cur));
     };
