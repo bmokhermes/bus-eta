@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v144';
+  const BUILD = 'v145';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -737,6 +737,35 @@
   }
 
   /* ---------- stop page ---------- */
+  /** P3 站 ID：一個站可能合併咗幾個月台（屯門公路轉車站 25 個），預設只出 4 個，撳「＋N」展開。
+      撳一下 copy（方便報問題／對官方 API）。 */
+  function stopIdsHtml(g) {
+    const ids = [...new Set(g.members.map(i => STOPS[i][1]).filter(Boolean))];
+    if (!ids.length) return '';
+    return `<div class="ids" id="ids"><span class="idslbl">站 ID</span>${ids.map((id, i) =>
+      `<button class="idchip${i >= 1 ? ' hid' : ''}" data-id="${esc(id)}" title="撳一下複製站 ID">${esc(id)}</button>`).join('')}${ids.length > 1
+      ? `<button class="idchip more" id="idmore">＋${ids.length - 1} 個</button>` : ''}</div>`;
+  }
+
+  function wireIds() {
+    const box = document.getElementById('ids');
+    if (!box) return;
+    box.querySelectorAll('.idchip[data-id]').forEach(b => {
+      b.onclick = async e => {
+        e.stopPropagation();
+        const id = b.dataset.id;
+        try { await navigator.clipboard.writeText(id); b.textContent = '已複製'; setTimeout(() => { b.textContent = id; }, 1200); }
+        catch (_) { b.textContent = id; }
+      };
+    });
+    const more = document.getElementById('idmore');
+    if (more) more.onclick = e => {
+      e.stopPropagation();
+      box.querySelectorAll('.idchip.hid').forEach(c => c.classList.remove('hid'));
+      more.remove();
+    };
+  }
+
   function renderStop(key, hl) {
     const g = GROUP_BY_KEY.get(key);
     if (!g) { location.hash = '#/search'; return; }
@@ -750,6 +779,7 @@
           <div class="grow">
             <h2>${esc(g.name)}${mapBtn(g)}</h2>
             <div class="meta">${esc(g.nameEn)}${g.members.length > 1 ? ' · ' + g.members.length + ' 個月台' : ''}${d != null ? ' · ' + fmtDist(d) : ''}</div>
+            ${stopIdsHtml(g)}
           </div>
           <button class="star ${isStopSaved(key) ? 'on' : ''}" id="star" aria-label="收藏成個站">★</button>
         </div>
@@ -758,6 +788,7 @@
       <div class="hint">撳路線一行 → 睇該路線全部站；撳右邊 ☆ → 只收藏呢條線喺呢個站</div>
       <div class="updated" id="stamp"></div>`;
 
+    wireIds();
     document.getElementById('back').onclick = () => history.back();
     document.getElementById('star').onclick = e => {
       toggleStop(key);
