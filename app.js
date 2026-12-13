@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v147';
+  const BUILD = 'v148';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -2486,15 +2486,15 @@
     /* Template B（v143）：共同資料（路線、tag、班次）先出，上車站放最底一行，
        站名靠左、距離＋步行時間靠右對齊（tabular），同兩地搜尋嘅上車／落車 block 一致。 */
     const stop = o.extra ? null : (() => {
-      if (o.stopName) return { name: o.stopName, m: o.stopDist, role: o.role || '上車' };
+      if (o.stopName) return { name: o.stopName, m: o.stopDist, role: o.role || '上車', g: o.g || null };
       const n = nearestOnRoute(r);
-      return n ? { name: n.name, m: n.d, role: '上車' } : null;
+      return n ? { name: n.name, m: n.d, role: '上車', g: GROUP_BY_KEY.get(n.key) } : null;
     })();
     const walk = stop && stop.m != null && stop.m <= 1500 ? walkEst(stop.m) : null;
     const stopRow = o.extra || (stop
       ? `<div class="marks"><div class="mk brow">
           <span class="mkrole">${stop.role}</span>
-          <span class="bname" title="${esc(stop.name)}">${esc(stop.name)}</span>
+          <span class="bname" title="${esc(stop.name)}">${esc(stop.name)}${stop.g ? dirTag(stop.g) : ''}</span>
           <span class="bnum">${stop.m != null ? `<span class="bmet">${fmtDist(stop.m)}</span>` : ''}${walk ? `<span class="bsep"> · </span><span class="bunit">${walk} 分鐘</span>` : ''}</span>
         </div></div>`
       : '');
@@ -2583,7 +2583,7 @@
             const label = stopMap.size === 1 ? '途經' : role;
             return `<div class="mk brow">
               <span class="mkrole">${label}</span>
-              <span class="bname">${esc(g.name)} <span class="seq">#${n + 1}</span></span>
+              <span class="bname">${esc(g.name)}${dirTag(g)} <span class="seq">#${n + 1}</span></span>
               <span class="bnum">${label === '上車' && dm != null ? `<span class="bmet">${fmtDist(dm)}</span>` : ''}${label === '上車' && dm != null && dm <= 1500 ? `<span class="bsep"> · </span><span class="bunit">${walkEst(dm)} 分鐘</span>` : ''}</span>
             </div>`;
           }).join('');
@@ -2683,7 +2683,7 @@
       (routes.length ? `<div class="sec-title">路線</div><div class="group">${routes.map(r => {
         const via = viaStop.get(r.k) || null;
         return via
-          ? routeRowHtml(r, { stopName: via.name, stopDist: groupDist(via), role: '上車', nearKey: via.key })
+          ? routeRowHtml(r, { stopName: via.name, stopDist: groupDist(via), role: '上車', nearKey: via.key, g: via })
           : routeRowHtml(r);
       }).join('')}</div>` : '')
       + (stops.length ? `<div class="sec-title">車站</div><div class="group">${stops.map(g => {
