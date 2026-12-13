@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v146';
+  const BUILD = 'v147';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -323,6 +323,7 @@
   function groupDir(g) {
     if (DIR_CACHE.has(g.key)) return DIR_CACHE.get(g.key);
     let x = 0, y = 0, n = 0;
+    const dirs = [];
     for (const i of g.members) {
       for (const rk of STOP_ROUTES[i]) {
         const r = ROUTE_BY_KEY.get(rk);
@@ -332,14 +333,27 @@
           const a = STOPS[i], b = STOPS[r.p[at + 1]];
           if (!a[4] || !b[4]) continue;
           if (dist({ lat: a[4], lon: a[5] }, { lat: b[4], lon: b[5] }) < 5) continue;
-          const t = bearingDeg(a, b) * Math.PI / 180;
+          const bd = bearingDeg(a, b);
+          dirs.push(bd);
+          const t = bd * Math.PI / 180;
           x += Math.cos(t); y += Math.sin(t); n++;
         }
       }
     }
     const r = n ? Math.hypot(x, y) / n : 0;
     const deg = n ? (Math.atan2(y, x) * 180 / Math.PI + 360) % 360 : 0;
-    const out = { dir: n ? DIR8[Math.round(((deg + 22.5) % 360) / 45) % 8] : '', r };
+    // 大型轉車站幾十條線四散，圓平均會被拉散（r 細）→ 用「眾數 45° 格」補底：
+    // 邊個方位最多路線去，就當係主要行車方向（要佔 ≥50% 先算）。
+    const buckets = new Array(8).fill(0);
+    for (const t of dirs) buckets[Math.floor(((t + 22.5) % 360) / 45)]++;
+    let bi = 0;
+    for (let i = 1; i < 8; i++) if (buckets[i] > buckets[bi]) bi = i;
+    const out = {
+      dir: n ? DIR8[Math.round(((deg + 22.5) % 360) / 45) % 8] : '',
+      r,
+      mode: n ? DIR8[bi] : '',
+      mshare: n ? buckets[bi] / n : 0,
+    };
     DIR_CACHE.set(g.key, out);
     return out;
   }
@@ -349,10 +363,13 @@
   function nameDirs(nk) {
     if (NAME_DIR.has(nk)) return NAME_DIR.get(nk);
     const gs = NAME_GROUPS.get(nk) || [];
-    const ds = gs.map(g => groupDir(g));
-    const ok = gs.length > 1 && ds.every(d => d.dir && d.r >= 0.55)
-      && new Set(ds.map(d => d.dir)).size === ds.length;
-    const out = ok ? ds.map(d => d.dir) : null;
+    // 圓平均夠集中（r≥0.55）就用佢；散就用眾數（≥50% 路線同一邊）
+    const ds = gs.map(g => {
+      const d = groupDir(g);
+      return d.r >= 0.55 && d.dir ? d.dir : (d.mshare >= 0.5 ? d.mode : '');
+    });
+    const ok = gs.length > 1 && ds.every(Boolean) && new Set(ds).size === ds.length;
+    const out = ok ? ds : null;
     NAME_DIR.set(nk, out);
     return out;
   }
