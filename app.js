@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v145';
+  const BUILD = 'v146';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -68,7 +68,7 @@
       if (!buckets.has(k)) buckets.set(k, []);
       buckets.get(k).push(i);
     });
-    GROUPS = []; GROUP_BY_KEY = new Map(); STOP_GROUP = new Array(STOPS.length);
+    GROUPS = []; GROUP_BY_KEY = new Map(); STOP_GROUP = new Array(STOPS.length); NAME_CLUSTERS.clear(); NAME_GROUPS.clear(); NAME_DIR.clear(); DIR_CACHE.clear();
     for (const idxs of buckets.values()) {
       const clusters = [];
       for (const i of idxs) {
@@ -88,6 +88,10 @@
         c.routes = [...seen].map(k => ROUTE_BY_KEY.get(k)).filter(Boolean);
         GROUPS.push(c);
         GROUP_BY_KEY.set(c.key, c);
+        const nk = c.co + '|' + c.name;
+        NAME_CLUSTERS.set(nk, (NAME_CLUSTERS.get(nk) || 0) + 1);
+        if (!NAME_GROUPS.has(nk)) NAME_GROUPS.set(nk, []);
+        NAME_GROUPS.get(nk).push(c);
         for (const i of c.members) STOP_GROUP[i] = c;
       });
     }
@@ -298,6 +302,71 @@
     }
     return toiletsLoading;
   }
+  /* ---------- 同名站分辨（行車方向）--------------------------------------------------
+     同名但相隔 >150 m 嘅站唔會合併，淨靠站名分唔清（例如兩個「牛頭角下邨」）。
+     用經呢個站嘅路線「下一站」方位角做圓平均，得出 北行／東南行 等標籤；
+     方向太散（總站、迴旋處）就唔標 —— 寧願唔講都好過講錯。 */
+  const DIR8 = ['北行', '東北行', '東行', '東南行', '南行', '西南行', '西行', '西北行'];
+  const NAME_CLUSTERS = new Map();   // 'co|name' → 有幾個 cluster（>1＝有同名站）
+  const NAME_GROUPS = new Map();     // 'co|name' → 同一個名嘅幾個 cluster
+  const NAME_DIR = new Map();        // 'co|name' → 各 cluster 方向（唔夠信心就 null）
+  const DIR_CACHE = new Map();
+
+  function bearingDeg(a, b) {
+    const la1 = a[4] * Math.PI / 180, la2 = b[4] * Math.PI / 180;
+    const dlo = (b[5] - a[5]) * Math.PI / 180;
+    const y = Math.sin(dlo) * Math.cos(la2);
+    const x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dlo);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+
+  function groupDir(g) {
+    if (DIR_CACHE.has(g.key)) return DIR_CACHE.get(g.key);
+    let x = 0, y = 0, n = 0;
+    for (const i of g.members) {
+      for (const rk of STOP_ROUTES[i]) {
+        const r = ROUTE_BY_KEY.get(rk);
+        if (!r) continue;
+        for (let at = 0; at < r.p.length - 1; at++) {
+          if (r.p[at] !== i) continue;                 // 循環線可能出現兩次，兩次都要計
+          const a = STOPS[i], b = STOPS[r.p[at + 1]];
+          if (!a[4] || !b[4]) continue;
+          if (dist({ lat: a[4], lon: a[5] }, { lat: b[4], lon: b[5] }) < 5) continue;
+          const t = bearingDeg(a, b) * Math.PI / 180;
+          x += Math.cos(t); y += Math.sin(t); n++;
+        }
+      }
+    }
+    const r = n ? Math.hypot(x, y) / n : 0;
+    const deg = n ? (Math.atan2(y, x) * 180 / Math.PI + 360) % 360 : 0;
+    const out = { dir: n ? DIR8[Math.round(((deg + 22.5) % 360) / 45) % 8] : '', r };
+    DIR_CACHE.set(g.key, out);
+    return out;
+  }
+
+  /** 同名站嘅方向標籤：**每個** cluster 都要方向夠集中（r≥0.55，即 ≥66% 路線同一邊）
+      而且彼此唔同方向，先至標 —— 否則（例如兩個都「北行」）標咗反而更亂。 */
+  function nameDirs(nk) {
+    if (NAME_DIR.has(nk)) return NAME_DIR.get(nk);
+    const gs = NAME_GROUPS.get(nk) || [];
+    const ds = gs.map(g => groupDir(g));
+    const ok = gs.length > 1 && ds.every(d => d.dir && d.r >= 0.55)
+      && new Set(ds.map(d => d.dir)).size === ds.length;
+    const out = ok ? ds.map(d => d.dir) : null;
+    NAME_DIR.set(nk, out);
+    return out;
+  }
+
+  /** 只有「同一個名有幾個站、而且方向分得開」先標，否則唔加（唔好嘈）。 */
+  function dirTag(g) {
+    const nk = g.co + '|' + g.name;
+    if ((NAME_CLUSTERS.get(nk) || 0) < 2) return '';
+    const dirs = nameDirs(nk);
+    if (!dirs) return '';
+    const i = (NAME_GROUPS.get(nk) || []).indexOf(g);
+    return i >= 0 && dirs[i] ? ` <span class="dirchip">${dirs[i]}</span>` : '';
+  }
+
   function groupDist(g) {
     if (!geo) return null;
     let best = null;
@@ -777,7 +846,7 @@
       <div class="card">
         <div class="card-h">
           <div class="grow">
-            <h2>${esc(g.name)}${mapBtn(g)}</h2>
+            <h2>${esc(g.name)}${dirTag(g)}${mapBtn(g)}</h2>
             <div class="meta">${esc(g.nameEn)}${g.members.length > 1 ? ' · ' + g.members.length + ' 個月台' : ''}${d != null ? ' · ' + fmtDist(d) : ''}</div>
             ${stopIdsHtml(g)}
           </div>
@@ -2470,7 +2539,7 @@
       const d = groupDist(g);
       return `<button class="hit" data-g="${esc(g.key)}">
           <span class="co ${COC[g.co]}">${CO[g.co]}</span>
-          <span class="t"><div class="n">${esc(g.name)}</div><div class="s">${esc(routeSummary(g))}</div></span>
+          <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
           ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
         </button>`;
     };
@@ -2604,7 +2673,7 @@
         const d = groupDist(g);
         return `<button class="hit" data-g="${esc(g.key)}">
             <span class="co ${COC[g.co]}">${CO[g.co]}</span>
-            <span class="t"><div class="n">${esc(g.name)}</div><div class="s">${esc(routeSummary(g))}</div></span>
+            <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
             ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
           </button>`;
       }).join('')}</div>` : '')
@@ -2634,7 +2703,7 @@
     box.innerHTML = `<div class="sec-title">最近嘅站</div><div class="group">${scored.slice(0, limit || 12).map(([d, g]) => `
       <button class="hit" data-g="${esc(g.key)}">
         <span class="co ${COC[g.co]}">${CO[g.co]}</span>
-        <span class="t"><div class="n">${esc(g.name)}</div><div class="s">${esc(routeSummary(g))}</div></span>
+        <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
         <span class="d">${fmtDist(d)}</span>
       </button>`).join('')}</div>`;
     wireHits(box);

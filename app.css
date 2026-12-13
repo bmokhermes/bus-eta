@@ -88,6 +88,8 @@ body{
 .rows-link .row{cursor:pointer}
 .card-h h2{margin:0; font-size:17px; font-weight:700; letter-spacing:.1px}
 .meta{font-size:12.5px; color:var(--ink2); margin-top:3px}
+.dirchip{font-size:10.5px; font-weight:600; color:var(--ink2); border:1px solid var(--line);
+  border-radius:5px; padding:0 4px; margin-left:3px; vertical-align:1.5px; white-space:nowrap}
 .ids{display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:6px}
 .idslbl{font-size:11px; color:var(--ink2); margin-right:1px}
 .idchip{font:500 11px/1.35 ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; letter-spacing:.2px;
