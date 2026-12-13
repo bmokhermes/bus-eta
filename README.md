@@ -172,6 +172,7 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 參考 [React Bits · Rubber Segment](https://reactbits.dev/micro/rubber-segment)，純 CSS/JS 重寫（app 無 React／無 build step）：
 
 - 白 thumb 喺 track 上滑動；轉分頁時先**拉長**覆蓋「起點 → 終點」兩個 tab（42% 時間），再用 `easeOutBack` **彈返**目標（有 overshoot，約 265 呢個位掠過再落 254）
+- 分頁文字：20px（原本 13.5px 的 1.5 倍）、**置中**（`text-align:center` + `justify-content:center`），track padding 11px；320px 寬仍唔會斷行
 - 幾何用 `getBoundingClientRect()` 相對 track 量，`:root` token `--seg-bg / --seg-thumb / --seg-radius` 跟 skin 變（default 12px、Chase 6px、Wise 999px pill）
 - **先寫死最終位置**再播動畫；動畫用**幀數計**（唔靠 `performance.now()`／rAF），另加 900ms 保險 → 被 throttle／凍結都唔會卡喺半途
 - `prefers-reduced-motion: reduce` → 直接跳位，唔播
