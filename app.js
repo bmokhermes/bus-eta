@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v157';
+  const BUILD = 'v158';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -21,7 +21,7 @@
   const STOP_INDEX_BY_ID = new Map();   // 官方 stop id → STOPS index（收藏單一方向要用）
   const MEMBER_DIR = new Map(), SIDES_CACHE = new Map();
   let saved = [], geo = null, geoAt = 0, posErr = false, timer = null, seq = 0;
-  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, theme: 'auto' };
+  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, theme: 'auto', skin: 'default' };
   let prefs = { ...PREF_DEFAULTS };
   // 機場／口岸線只可以做「目的地本身就係機場／口岸」嘅方案，唔可以做中途轉車程
   const isAirportLine = no => /^(A|E|NA)\d/i.test(String(no || '')) || /機場|口岸|港珠澳/.test(String(no || ''));
@@ -39,6 +39,26 @@
     writePrefs();
   }
   document.documentElement.dataset.theme = prefs.theme || 'auto';
+
+  /* 設計風格（skin）：default = 原本青色圓潤風；chase = Chase DESIGN.md 那套
+     （Chase Blue、Open Sans、4–8px 圓角、hairline + 單層陰影）。 */
+  function applySkin() {
+    const skin = prefs.skin === 'chase' ? 'chase' : 'default';
+    document.documentElement.dataset.skin = skin;
+    const has = document.getElementById('osfont');
+    if (skin === 'chase' && !has) {
+      const pc1 = document.createElement('link'); pc1.rel = 'preconnect'; pc1.href = 'https://fonts.gstatic.com'; pc1.crossOrigin = 'anonymous';
+      const l = document.createElement('link');
+      l.id = 'osfont'; l.rel = 'stylesheet';
+      l.href = 'https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700&display=swap';
+      document.head.append(pc1, l);
+    } else if (skin !== 'chase' && has) {
+      has.remove();
+    }
+    const mt = document.querySelector('meta[name="theme-color"]');
+    if (mt) mt.content = skin === 'chase' ? '#0060f0' : '#0d97ab';
+  }
+  applySkin();
   if (!prefs._mig2) {                                 // 一次性：舊預設步行速度 0.5 → 1.0 m/s
     if (Number(prefs.walkSpeed) === 0.5) prefs.walkSpeed = 1.0;
     prefs._mig2 = 1;
@@ -2067,6 +2087,12 @@
         ${row('swapTrip', '站名排前', '我嘅班次入面，站名做主行、目的地做副行（熄咗就相反）')}
         ${row('showFare', '顯示車費', '路線頁同旅程卡顯示九巴分段車費（成人八達通上車票價）')}
         <div class="setrow">
+          <div class="grow"><div class="setlabel">設計風格</div>
+            <div class="meta">預設＝本來嘅青色圓潤風；Chase＝Chase Blue + Open Sans + 細圓角、hairline 邊框（會蓋過下面嘅強調色）</div></div>
+          <select id="skin" class="numinput">${[['default', '預設'], ['chase', 'Chase']]
+            .map(([v, l]) => `<option value="${v}"${(prefs.skin || 'default') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        </div>
+        <div class="setrow">
           <div class="grow"><div class="setlabel">強調色</div>
             <div class="meta">按鈕、路線徽章、選中狀態用嘅顏色；深淺跟隨系統設定，「跟隨系統」用預設青色</div></div>
           <select id="theme" class="numinput">${[['auto','跟隨系統'],['blue','藍'],['violet','紫'],['green','綠'],['orange','橙'],['rose','玫紅']]
@@ -2121,6 +2147,13 @@
       icIn.value = v;
       CELLS = null;                                   // rebuild the grid next time it's needed
       writePrefs();
+    };
+    const skIn = document.getElementById('skin');
+    if (skIn) skIn.onchange = () => {
+      prefs.skin = skIn.value === 'chase' ? 'chase' : 'default';
+      writePrefs();
+      applySkin();
+      renderSettings();                               // 強調色嗰行要跟住變灰／提示
     };
     const thIn = document.getElementById('theme');
     if (thIn) thIn.onchange = () => {

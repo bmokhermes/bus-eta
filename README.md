@@ -144,6 +144,21 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - 右上大 `★` 照舊＝收藏成個站（全部方向）
 - 判斷唔到方向嘅路線會歸入「未能判斷方向」段，唔會靜靜雞漏（罕有）
 
+## 設計風格：預設 / Chase（v158）
+
+設定頁多咗「設計風格」：
+
+- **預設**：本來嘅青色（`#0d97ab`）＋ 16px 圓角 ＋ 柔和多層陰影
+- **Chase**：跟 [getdesign.md/chase](https://getdesign.md/chase/design-md)
+  - Chase Blue `#0060f0`（press `#002f6c`、text `#0a4386`、tint `#e8f1ff`）
+  - Open Sans（切到 Chase 先動態載入 Google Fonts，預設唔會多一個 request；離線會 fallback 系統字）
+  - 滿版藍色頂欄（white header furniture）
+  - 圓角上限 4–6px（唔用 pill）、卡片 1px hairline `#bcbcbc` ＋ 單層陰影
+  - chip 用 hairline 而唔用淡色底；輸入框 underline-only
+  - 深色模式用 Chase Navy（canvas `#06162b`、card `#0b2445`、band `#0b4fc4`）
+- 開咗 Chase 會蓋過「強調色」（Chase 只認自己嗰隻藍）
+- 實作：`prefs.skin`（`default|chase`）→ `document.documentElement.dataset.skin`，CSS 用 `html[data-skin="chase"]` 覆寫 tokens ＋ 元件
+
 ## P8 附近：三大類改成分頁（v157）
 
 - `洗手間｜食肆｜泊車` 由三個大方塊掣 → **tab bar**（底線指示，active 用 `--accent-ink` 2px underline）

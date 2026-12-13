@@ -389,10 +389,11 @@ html[data-theme="rose"]{--accent:#d6336c;--accent-ink:#a01e4e;--accent-soft:#fde
 /* ---- P8 附近：洗手間 / 食肆 segment + 牌照 chip ---- */
 /* 分頁（P8 三大類）：底線指示，唔用大掣 */
 .tabs{display:flex; gap:2px; margin:0 0 12px; border-bottom:1px solid var(--line)}
-.tab{flex:1; background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px;
-  padding:11px 4px 9px; font:inherit; font-size:14px; font-weight:600; color:var(--ink2); cursor:pointer}
-.tab.on{color:var(--ink); border-bottom-color:var(--accent-ink); font-weight:700}
-.tab:active{opacity:.65}
+.tabs .tab{flex:1; background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px;
+  padding:11px 4px 9px; font:inherit; font-size:14px; font-weight:600; color:var(--ink2); cursor:pointer;
+  flex-direction:row; gap:0}
+.tabs .tab.on{color:var(--ink); border-bottom-color:var(--accent-ink); font-weight:700}
+.tabs .tab:active{opacity:.65}
 /* 分頁內嘅子分類（車種等） */
 .subtabs{display:flex; gap:6px; padding:0 14px 12px}
 .subtab{background:none; border:1px solid var(--line); border-radius:999px; padding:5px 13px;
@@ -488,3 +489,78 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   .mk.brow .bnum{font-size:11px}
 }
 .rrow .marks .seq{font-variant-numeric:tabular-nums}
+
+/* ================= 設計風格：Chase（getdesign.md/chase）=================
+   兩個行動色（Chase Blue 主色 / Open Green 只留畀「提交」類動作）、Open Sans、
+   4–8px 圓角、hairline 邊框、單層陰影、underline-only 輸入。 */
+html[data-skin="chase"]{
+  --bg:#ffffff; --card:#ffffff;
+  --ink:#101820; --ink2:#676c6f; --line:#bcbcbc;
+  --accent:#0060f0; --accent-ink:#0a4386; --accent-soft:#e8f1ff; --warn:#d56b01;
+  --radius:6px; --shadow:0 1px 3px rgba(0,0,0,.08); --band:#0060f0;
+  --chase-sans:"Open Sans",-apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans HK","Noto Sans CJK TC",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  html[data-skin="chase"]{
+    --bg:#06162b; --card:#0b2445;
+    --ink:#eef3f7; --ink2:#a7bbd6; --line:#1e3c66;
+    --accent:#71b8ff; --accent-ink:#8fc8ff; --accent-soft:#10315c; --warn:#f0a45c;
+    --shadow:0 1px 3px rgba(0,0,0,.35); --band:#0b4fc4;
+  }
+}
+html[data-skin="chase"] body{font-family:var(--chase-sans); font-size:15.5px; line-height:1.5}
+/* 卡片：白底 + 1px hairline（Chase 卡片靠邊框浮起，唔靠多層陰影） */
+html[data-skin="chase"] .card{border:1px solid var(--line); box-shadow:var(--shadow)}
+html[data-skin="chase"] .card-h h2{font-weight:700; letter-spacing:0}
+html[data-skin="chase"] .sec-title{font-weight:700; letter-spacing:0}
+/* 圓角一律收窄（4–8px 上限，唔用 pill） */
+html[data-skin="chase"] .hit,
+html[data-skin="chase"] .pill,
+html[data-skin="chase"] .ss-b,
+html[data-skin="chase"] .subtab,
+html[data-skin="chase"] .numinput,
+html[data-skin="chase"] .stag,
+html[data-skin="chase"] .dirchip,
+html[data-skin="chase"] .co,
+html[data-skin="chase"] .badge,
+html[data-skin="chase"] .ftag,
+html[data-skin="chase"] .mapbtn{border-radius:4px}
+html[data-skin="chase"] .brand .logo,
+html[data-skin="chase"] .searchbox,
+html[data-skin="chase"] .wx,
+html[data-skin="chase"] .tabs{border-radius:6px}
+/* chip 用 hairline 而唔用淡色底 */
+html[data-skin="chase"] .stag{background:transparent; border:1px solid var(--line); color:var(--ink2); font-weight:600}
+html[data-skin="chase"] .dirchip{border-color:var(--accent); color:var(--accent-ink)}
+/* 分頁指示：Chase Blue */
+html[data-skin="chase"] .tabs .tab.on{border-bottom-color:var(--accent); color:var(--ink)}
+/* 輸入：underline-only（Chase 表單簽名） */
+html[data-skin="chase"] .searchbox{background:transparent; border:0; padding:0}
+html[data-skin="chase"] .searchbox input{border:0; border-bottom:1px solid var(--line);
+  border-radius:0; background:transparent; padding-left:2px}
+html[data-skin="chase"] .searchbox input:focus{border-bottom-color:var(--accent); outline:none}
+/* 主按鈕（更新／重載）：Chase Blue 實心，radius 5 */
+html[data-skin="chase"] .pill{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
+html[data-skin="chase"] .pill:active{background:#002f6c; border-color:#002f6c}
+@media (prefers-color-scheme: dark){
+  html[data-skin="chase"] .pill{color:#06162b}
+}
+
+/* Chase 招牌：滿版 Chase Blue 頂欄 */
+html[data-skin="chase"] .topbar{background:var(--band); border-bottom:0;
+  backdrop-filter:none; -webkit-backdrop-filter:none; color:#fff}
+html[data-skin="chase"] .brand .logo{background:rgba(255,255,255,.18); box-shadow:none; border-radius:6px}
+html[data-skin="chase"] .brand .logo svg{filter:brightness(0) invert(1)}
+html[data-skin="chase"] .brand .wordmark{color:#fff}
+html[data-skin="chase"] .brand .wordmark small{color:rgba(255,255,255,.82)}
+html[data-skin="chase"] .pid{color:#fff; border-color:rgba(255,255,255,.6); background:rgba(255,255,255,.14)}
+html[data-skin="chase"] .iconbtn{background:transparent; border-color:rgba(255,255,255,.55); color:#fff; border-radius:6px}
+html[data-skin="chase"] .iconbtn:active{background:rgba(255,255,255,.18)}
+/* 底部導覽：active 用 Chase Blue */
+html[data-skin="chase"] .tabbar .tab.active{color:var(--accent)}
+/* 過濾 chip：active 用 Tint Blue 底 + Chase Blue 字 */
+html[data-skin="chase"] .ss-b.on,
+html[data-skin="chase"] .subtab.on{background:var(--accent-soft); border-color:var(--accent); color:var(--accent-ink)}
+/* 主按鈕：Chase Blue 實心（hover/press 用 Press Navy） */
+html[data-skin="chase"] .pill{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
+html[data-skin="chase"] .pill:active{background:#002f6c; border-color:#002f6c}
