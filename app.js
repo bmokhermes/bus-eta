@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v154';
+  const BUILD = 'v155';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -70,7 +70,7 @@
       if (!buckets.has(k)) buckets.set(k, []);
       buckets.get(k).push(i);
     });
-    GROUPS = []; GROUP_BY_KEY = new Map(); STOP_GROUP = new Array(STOPS.length); NAME_CLUSTERS.clear(); NAME_GROUPS.clear(); NAME_DIR.clear(); DIR_CACHE.clear();
+    GROUPS = []; GROUP_BY_KEY = new Map(); STOP_GROUP = new Array(STOPS.length); NAME_CLUSTERS.clear(); NAME_GROUPS.clear(); NAME_DIR.clear(); DIR_CACHE.clear(); NAME_ALL.clear();
     MEMBER_DIR.clear(); SIDES_CACHE.clear(); STOP_INDEX_BY_ID.clear();
     for (const idxs of buckets.values()) {
       const clusters = [];
@@ -95,6 +95,7 @@
         NAME_CLUSTERS.set(nk, (NAME_CLUSTERS.get(nk) || 0) + 1);
         if (!NAME_GROUPS.has(nk)) NAME_GROUPS.set(nk, []);
         NAME_GROUPS.get(nk).push(c);
+        NAME_ALL.set(c.name, (NAME_ALL.get(c.name) || 0) + 1);
         for (const i of c.members) { STOP_GROUP[i] = c; if (STOPS[i][1]) STOP_INDEX_BY_ID.set(STOPS[i][1], i); }
       });
     }
@@ -329,6 +330,7 @@
   const DIR8 = ['北行', '東北行', '東行', '東南行', '南行', '西南行', '西行', '西北行'];
   const NAME_CLUSTERS = new Map();   // 'co|name' → 有幾個 cluster（>1＝有同名站）
   const NAME_GROUPS = new Map();     // 'co|name' → 同一個名嘅幾個 cluster
+  const NAME_ALL = new Map();        // name（唔分營運商）→ 有幾個 cluster
   const NAME_DIR = new Map();        // 'co|name' → 各 cluster 方向（唔夠信心就 null）
   const DIR_CACHE = new Map();
 
@@ -488,11 +490,21 @@
   /** 只有「同一個名有幾個站、而且方向分得開」先標，否則唔加（唔好嘈）。 */
   function dirTag(g) {
     const nk = g.co + '|' + g.name;
-    if ((NAME_CLUSTERS.get(nk) || 0) < 2) return '';
-    const dirs = nameDirs(nk);
-    if (!dirs) return '';
-    const i = (NAME_GROUPS.get(nk) || []).indexOf(g);
-    return i >= 0 && dirs[i] ? ` <span class="dirchip">${dirs[i]}</span>` : '';
+    const same = NAME_CLUSTERS.get(nk) || 0;
+    if (same >= 2) {
+      const dirs = nameDirs(nk);
+      if (!dirs) return '';
+      const i = (NAME_GROUPS.get(nk) || []).indexOf(g);
+      return i >= 0 && dirs[i] ? ` <span class="dirchip">${dirs[i]}</span>` : '';
+    }
+    /* 單月台站：如果個名喺全港（包括跨公司）有重複，就補返自己嘅方向，
+       否則兩個同名站望落一模一樣，分唔清。 */
+    if (g.members.length === 1 && (NAME_ALL.get(g.name) || 0) >= 2) {
+      const d = groupDir(g);
+      const lbl = d.r >= 0.55 && d.dir ? d.dir : (d.mshare >= 0.5 ? d.mode : '');
+      return lbl ? ` <span class="dirchip">${lbl}</span>` : '';
+    }
+    return '';
   }
 
   function groupDist(g) {
