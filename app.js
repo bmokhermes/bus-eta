@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v152';
+  const BUILD = 'v153';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -441,9 +441,25 @@
       if (!by.has(d)) by.set(d, []);
       by.get(d).push(i);
     }
-    const out = by.size >= 2
-      ? [...by].map(([dir, members]) => ({ dir, members })).sort((a, b) => b.members.length - a.members.length)
-      : null;
+    let list = [...by].map(([dir, members]) => ({ dir, members })).sort((a, b) => b.members.length - a.members.length);
+    /* 大型轉車站可能出現 3–4 個方位（東南／東／南／西北）。人只想知「兩邊」：
+       揀最多月台嗰個做第一邊，再揀同佢最相反（≥120°）而又最多月台嘅做第二邊，
+       其餘按角度就近歸邊。 */
+    if (list.length > 2) {
+      const ang = d => DIR8.indexOf(d) * 45;
+      const diff = (a, b) => { const x = Math.abs(a - b) % 360; return Math.min(x, 360 - x); };
+      const first = list[0];
+      const cands = list.slice(1).filter(x => diff(ang(x.dir), ang(first.dir)) >= 120);
+      const second = cands.length ? cands[0] : list[1];
+      const merged = [{ dir: first.dir, members: first.members.slice() }, { dir: second.dir, members: second.members.slice() }];
+      for (const x of list) {
+        if (x === first || x === second) continue;
+        const side = diff(ang(x.dir), ang(first.dir)) <= diff(ang(x.dir), ang(second.dir)) ? merged[0] : merged[1];
+        side.members.push(...x.members);
+      }
+      list = merged;
+    }
+    const out = list.length >= 2 ? list : null;
     SIDES_CACHE.set(g.key, out);
     return out;
   }
@@ -1086,8 +1102,28 @@
       if (sides) {
         const buckets = new Map(sides.map(x => [x.dir, []]));
         const rest = [];
+        /* 每條線歸邊：睇佢服務邊幾個月台，再同每個「顯示方向」比對（多數者勝，打和就唔標）。
+           咁樣就算方向被合併（東南＋東＋南 → 東南行）都唔會跌入「未能判斷」。 */
+        const sideSets = sides.map(x => new Set(x.members));
+        const sideOfRow = r => {
+          let cand = r.siSet && r.siSet.size ? [...r.siSet] : [];
+          if (!cand.length) {
+            cand = g.members.filter(m => STOP_ROUTES[m].some(kk => {
+              const rr = ROUTE_BY_KEY.get(kk);
+              return rr && rr.r + '|' + rr.b === r.key;
+            }));
+          }
+          const cnt = sides.map(() => 0);
+          for (const m of cand) sideSets.forEach((set, i) => { if (set.has(m)) cnt[i]++; });
+          let bi = -1, bn = 0, tie = false;
+          cnt.forEach((v, i) => {
+            if (v > bn) { bn = v; bi = i; tie = false; }
+            else if (v === bn && v > 0) tie = true;
+          });
+          return bi >= 0 && !tie ? sides[bi].dir : '';
+        };
         for (const r of ordered) {
-          const d = r.side || (r.si != null ? memberDir(r.si) : '');
+          const d = sideOfRow(r);
           (buckets.has(d) ? buckets.get(d) : rest).push(r);
         }
         const head = (dir, n, ids) => `<li class="sechead" data-dir="${esc(dir)}">
@@ -2869,21 +2905,27 @@
       })
       .slice(0, 12);
 
-    box.innerHTML =
-      (routes.length ? `<div class="sec-title">路線</div><div class="group">${routes.map(r => {
+    const routeHtml = routes.length ? `<div class="sec-title">路線</div><div class="group">${routes.map(r => {
         const via = viaStop.get(r.k) || null;
         return via
           ? routeRowHtml(r, { stopName: via.name, stopDist: groupDist(via), role: '上車', nearKey: via.key, g: via })
           : routeRowHtml(r);
-      }).join('')}</div>` : '')
-      + (stops.length ? `<div class="sec-title">車站</div><div class="group">${stops.map(g => {
+      }).join('')}</div>` : '';
+    const stopHtml = stops.length ? `<div class="sec-title">車站</div><div class="group">${stops.map(g => {
         const d = groupDist(g);
         return `<button class="hit" data-g="${esc(g.key)}">
             <span class="co ${COC[g.co]}">${CO[g.co]}</span>
             <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
             ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
           </button>`;
-      }).join('')}</div>` : '')
+      }).join('')}</div>` : '';
+    /* 打嘅字**完全等於**站名（例如「海栢花園」）＝你想要嗰個站 → 車站段擺前；
+       打路線號（87D）或者部分字（馬鞍山）就照舊路線先行。 */
+    const exactStop = GROUPS.some(g => {
+      const n = (g.name || '').trim().toLowerCase(), en = (g.nameEn || '').trim().toLowerCase();
+      return n === t.trim() || (en && en === t.trim());
+    });
+    box.innerHTML = (exactStop ? stopHtml + routeHtml : routeHtml + stopHtml)
       || '<div class="empty"><b>搵唔到</b>試吓路線號（87D）、站名（海栢花園）或者地區（馬鞍山）。</div>';
 
     wireHits(box);
