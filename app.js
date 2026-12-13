@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v149';
+  const BUILD = 'v150';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -960,39 +960,40 @@
           <button class="star ${isStopSaved(key) ? 'on' : ''}" id="star" aria-label="收藏成個站">★</button>
         </div>
         ${sides ? `<div class="sidesave" id="sidesave">
-          <span class="ss-lbl">收藏</span>
-          <button class="ss-b" data-m="">全部 ${g.members.length} 個月台</button>
-          ${sides.map(x => { const ids = idsOf(x.members); return `<button class="ss-b" data-m="${esc(ids.join(','))}">${x.dir} ${x.members.length} 個</button>`; }).join('')}
+          <span class="ss-lbl">顯示</span>
+          <button class="ss-b" data-f="">全部</button>
+          ${sides.map(x => `<button class="ss-b" data-f="${esc(x.dir)}">${x.dir}</button>`).join('')}
         </div>` : ''}
         <ul class="rows" id="srows"><li class="row"><span class="dest muted">載入中…</span></li></ul>
       </div>
-      <div class="hint">撳路線一行 → 睇該路線全部站；撳右邊 ☆ → 只收藏呢條線喺呢個站</div>
+      <div class="hint">撳路線一行 → 睇該路線全部站；撳段頭 ☆ → 只收藏呢個方向；撳右邊 ☆ → 只收藏呢條線喺呢個站</div>
       <div class="updated" id="stamp"></div>`;
 
     wireIds();
     document.getElementById('back').onclick = () => history.back();
-    const paintSides = () => {
+    /* 「顯示」= 只係過濾清單，唔會改收藏；收藏請撳段頭 ☆ 或者右上 ★（全部） */
+    const paintFilter = () => {
       const box = document.getElementById('sidesave');
-      if (!box) return;
-      box.querySelectorAll('.ss-b').forEach(x => {
-        const ids = x.dataset.m ? x.dataset.m.split(',') : null;
-        x.classList.toggle('on', isStopSaved(key, ids));
-      });
       const st = document.getElementById('star');
-      if (st) st.classList.toggle('on', isStopSaved(key) || [...box.querySelectorAll('.ss-b.on')].length > 0);
+      if (st) st.classList.toggle('on', isStopSaved(key));
+      if (!box) return;
+      box.querySelectorAll('.ss-b').forEach(x => x.classList.toggle('on', (x.dataset.f || '') === (stopFilter.key === key ? stopFilter.dir : '')));
     };
-    document.getElementById('star').onclick = () => {
-      toggleStop(key);
-      paintSides();
-    };
-    document.querySelectorAll('#sidesave .ss-b').forEach(b => {
-      b.onclick = () => { toggleStop(key, b.dataset.m ? b.dataset.m.split(',') : null); paintSides(); };
+    document.getElementById('star').onclick = () => { toggleStop(key); paintFilter(); };
+    document.querySelectorAll('#sidesave .ss-b').forEach(btn => {
+      btn.onclick = () => {
+        stopFilter = { key, dir: btn.dataset.f || '' };
+        paintFilter();
+        loadGroupRows(g, '');
+      };
     });
-    paintSides();
+    if (stopFilter.key !== key) stopFilter = { key, dir: '' };
+    paintFilter();
     loadGroupRows(g, hl);
   }
 
   const HL_MS = 20000;            // how long the searched route stays highlighted
+  let stopFilter = { key: '', dir: '' };   // P3「顯示」過濾（全部／某個方向），只影響畫面
   let hlCtx = null;               // { groupKey, hl, until } — survives the 15 s auto-refresh
   let pinCtx = null;              // { groupKey, key } — stays pinned to the top until you leave the stop
 
@@ -1035,6 +1036,7 @@
       /* 同一個站合併咗兩個方向嘅月台時，唔好兩邊撈埋一份清單 —— 分開兩段，
          每段寫明方向（北行／南行），咁就知自己應該行去邊一邊等車。 */
       const sides = groupSides(g);
+      const want = stopFilter.key === g.key ? stopFilter.dir : '';
       let listHtml;
       if (sides) {
         const buckets = new Map(sides.map(x => [x.dir, []]));
@@ -1043,15 +1045,28 @@
           const d = r.si != null ? memberDir(r.si) : '';
           (buckets.has(d) ? buckets.get(d) : rest).push(r);
         }
-        listHtml = [...buckets].filter(([, rs]) => rs.length).map(([dir, rs]) =>
-          `<li class="sechead"><span>${dir}</span><span class="sc-n">${rs.length} 條線</span></li>` + rs.map(rowHtml).join('')
-        ).join('') + (rest.length
-          ? `<li class="sechead"><span>未能判斷方向</span><span class="sc-n">${rest.length} 條線</span></li>` + rest.map(rowHtml).join('')
+        const head = (dir, n, ids) => `<li class="sechead" data-dir="${esc(dir)}">
+            <span>${dir}</span><span class="sc-n">${n} 條線</span>
+            ${ids ? `<button class="pin sidesave-b${isStopSaved(g.key, ids) ? ' on' : ''}" data-side="${esc(ids.join(','))}" aria-label="收藏 ${esc(dir)} 方向">★</button>` : ''}
+          </li>`;
+        listHtml = [...buckets].filter(([dir, rs]) => rs.length && (!want || want === dir)).map(([dir, rs]) => {
+          const side = sides.find(x => x.dir === dir);
+          return head(dir, rs.length, side ? idsOf(side.members) : null) + rs.map(rowHtml).join('');
+        }).join('') + (rest.length && !want
+          ? head('未能判斷方向', rest.length, null) + rest.map(rowHtml).join('')
           : '');
       } else {
         listHtml = ordered.map(rowHtml).join('');
       }
       ul.innerHTML = listHtml || '<li class="row"><span class="dest muted">暫無班次資料</span></li>';
+      ul.querySelectorAll('.sidesave-b').forEach(btn => {
+        btn.onclick = ev => {
+          ev.stopPropagation();
+          const ids = btn.dataset.side.split(',');
+          toggleStop(g.key, ids);
+          btn.classList.toggle('on', isStopSaved(g.key, ids));
+        };
+      });
     } catch (e) {
       window.__busErr = String((e && e.stack) || e);
       ul.innerHTML = '<li class="row"><span class="dest warn">未能取得資料，請檢查網絡</span></li>';
