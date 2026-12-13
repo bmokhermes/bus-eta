@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v151';
+  const BUILD = 'v152';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -969,7 +969,7 @@
       <div class="card">
         <div class="card-h">
           <div class="grow">
-            <h2>${esc(g.name)}${dirTag(g)}${mapBtn(g)}</h2>
+            <h2>${esc(g.name)}<span class="dirchip" id="dirchip" hidden></span>${mapBtn(g)}</h2>
             <div class="meta">${esc(g.nameEn)}${g.members.length > 1 ? ' · ' + g.members.length + ' 個月台' : ''}${d != null ? ' · ' + fmtDist(d) : ''}</div>
             ${stopIdsHtml(g)}
           </div>
@@ -989,11 +989,14 @@
     document.getElementById('back').onclick = () => history.back();
     /* 「顯示」= 只係過濾清單，唔會改收藏；收藏請撳段頭 ☆ 或者右上 ★（全部） */
     const paintFilter = () => {
+      const cur = stopFilter.key === key ? stopFilter.dir : '';
       const box = document.getElementById('sidesave');
       const st = document.getElementById('star');
+      const chip = document.getElementById('dirchip');
       if (st) st.classList.toggle('on', isStopSaved(key));
+      if (chip) { chip.textContent = cur; chip.hidden = !cur; }
       if (!box) return;
-      box.querySelectorAll('.ss-b').forEach(x => x.classList.toggle('on', (x.dataset.f || '') === (stopFilter.key === key ? stopFilter.dir : '')));
+      box.querySelectorAll('.ss-b').forEach(x => x.classList.toggle('on', (x.dataset.f || '') === cur));
     };
     document.getElementById('star').onclick = () => { toggleStop(key); paintFilter(); };
     document.querySelectorAll('#sidesave .ss-b').forEach(btn => {
