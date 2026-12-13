@@ -12,12 +12,14 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v148';
+  const BUILD = 'v149';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
   let STOPS = [], ROUTES = [], ROUTE_BY_KEY = new Map(), STOP_ROUTES = [];
   let GROUPS = [], GROUP_BY_KEY = new Map(), STOP_GROUP = [];
+  const STOP_INDEX_BY_ID = new Map();   // 官方 stop id → STOPS index（收藏單一方向要用）
+  const MEMBER_DIR = new Map(), SIDES_CACHE = new Map();
   let saved = [], geo = null, geoAt = 0, posErr = false, timer = null, seq = 0;
   const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, theme: 'auto' };
   let prefs = { ...PREF_DEFAULTS };
@@ -69,6 +71,7 @@
       buckets.get(k).push(i);
     });
     GROUPS = []; GROUP_BY_KEY = new Map(); STOP_GROUP = new Array(STOPS.length); NAME_CLUSTERS.clear(); NAME_GROUPS.clear(); NAME_DIR.clear(); DIR_CACHE.clear();
+    MEMBER_DIR.clear(); SIDES_CACHE.clear(); STOP_INDEX_BY_ID.clear();
     for (const idxs of buckets.values()) {
       const clusters = [];
       for (const i of idxs) {
@@ -92,7 +95,7 @@
         NAME_CLUSTERS.set(nk, (NAME_CLUSTERS.get(nk) || 0) + 1);
         if (!NAME_GROUPS.has(nk)) NAME_GROUPS.set(nk, []);
         NAME_GROUPS.get(nk).push(c);
-        for (const i of c.members) STOP_GROUP[i] = c;
+        for (const i of c.members) { STOP_GROUP[i] = c; if (STOPS[i][1]) STOP_INDEX_BY_ID.set(STOPS[i][1], i); }
       });
     }
   }
@@ -173,7 +176,8 @@
   }
   const writeSaved = () => localStorage.setItem(SAVED_KEY, JSON.stringify(saved));
 
-  const isStopSaved = k => saved.some(x => x.t === 'stop' && x.k === k);
+  const sameSet = (a, b) => (a || []).slice().sort().join(',') === (b || []).slice().sort().join(',');
+  const isStopSaved = (k, ids) => saved.some(x => x.t === 'stop' && x.k === k && sameSet(x.m, ids && ids.length ? ids : null));
   const isRouteSaved = k => saved.some(x => x.t === 'route' && x.k === k);
   function toggleRoute(k) {
     const i = saved.findIndex(x => x.t === 'route' && x.k === k);
@@ -191,9 +195,12 @@
     return (cands.find(r => r.p.some(i => memberSet.has(i))) || cands[0]).k;
   }
 
-  function toggleStop(k) {
-    const i = saved.findIndex(x => x.t === 'stop' && x.k === k);
-    if (i >= 0) saved.splice(i, 1); else saved.unshift({ t: 'stop', k });
+  /** 收藏站：ids 有值＝只收藏某個方向嘅月台（P1 就唔會兩邊撈埋）。 */
+  function toggleStop(k, ids) {
+    const list = ids && ids.length ? ids : null;
+    const i = saved.findIndex(x => x.t === 'stop' && x.k === k && sameSet(x.m, list));
+    if (i >= 0) saved.splice(i, 1);
+    else saved.unshift(list ? { t: 'stop', k, m: list } : { t: 'stop', k });
     writeSaved();
   }
   function toggleTrip(k, r, d, dest, rk) {
@@ -225,9 +232,9 @@
   /** All departures from a stop group: [{co,route,dir,dest,etas:[{eta,rmk,src}]}] */
   async function fetchGroup(g) {
     const map = new Map();
-    const add = (route, dir, st, dest, eta, rmk, src) => {
+    const add = (route, dir, st, dest, eta, rmk, src, mi) => {
       const k = route + '|' + dir;                    // merge service-type variants of one direction
-      if (!map.has(k)) map.set(k, { key: k, co: g.co, route, dir, dest, etas: [] });
+      if (!map.has(k)) map.set(k, { key: k, co: g.co, route, dir, dest, etas: [], si: mi });
       if (eta || rmk) map.get(k).etas.push({ eta: eta || null, rmk: rmk || '', src });
     };
 
@@ -236,13 +243,13 @@
       try {
         if (STOPS[i][0] === 'K') {
           const j = await getJson(API.kmbStop(id));
-          for (const e of (j.data || [])) add(e.route, e.dir, e.service_type, e.dest_tc || e.dest_en, e.eta, e.rmk_tc, i + '|' + e.service_type);
+          for (const e of (j.data || [])) add(e.route, e.dir, e.service_type, e.dest_tc || e.dest_en, e.eta, e.rmk_tc, i + '|' + e.service_type, i);
         } else {
           const keys = STOP_ROUTES[i].filter(k => k.startsWith('C:'));
           const res = await Promise.all(keys.map(async k => {
             try { return await getJson(API.ctbEta(id, ROUTE_BY_KEY.get(k).r)); } catch { return { data: [] }; }
           }));
-          for (const j of res) for (const e of (j.data || [])) add(e.route, e.dir, '', e.dest_tc || e.dest_en, e.eta, e.rmk_tc, String(i));
+          for (const j of res) for (const e of (j.data || [])) add(e.route, e.dir, '', e.dest_tc || e.dest_en, e.eta, e.rmk_tc, String(i), i);
         }
       } catch { /* one platform failing shouldn't blank the card */ }
     }));
@@ -372,6 +379,81 @@
     const out = ok ? ds : null;
     NAME_DIR.set(nk, out);
     return out;
+  }
+
+  /** 單一個月台（stop）嘅行車方向 —— 收藏「單一方向」要用嚟分組。 */
+  function memberDir(i) {
+    if (MEMBER_DIR.has(i)) return MEMBER_DIR.get(i);
+    let x = 0, y = 0, n = 0;
+    const degs = [];
+    for (const rk of STOP_ROUTES[i]) {
+      const r = ROUTE_BY_KEY.get(rk);
+      if (!r) continue;
+      for (let at = 0; at < r.p.length - 1; at++) {
+        if (r.p[at] !== i) continue;
+        const a = STOPS[i], b = STOPS[r.p[at + 1]];
+        if (!a[4] || !b[4]) continue;
+        if (dist({ lat: a[4], lon: a[5] }, { lat: b[4], lon: b[5] }) < 5) continue;
+        const bd = bearingDeg(a, b);
+        degs.push(bd);
+        const t = bd * Math.PI / 180;
+        x += Math.cos(t); y += Math.sin(t); n++;
+      }
+    }
+    let out = '';
+    if (n) {
+      const r = Math.hypot(x, y) / n;
+      if (r >= 0.55) {
+        const deg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+        out = DIR8[Math.round(((deg + 22.5) % 360) / 45) % 8];
+      } else {
+        const buck = new Array(8).fill(0);
+        for (const t of degs) buck[Math.floor(((t + 22.5) % 360) / 45)]++;
+        let bi = 0;
+        for (let k = 1; k < 8; k++) if (buck[k] > buck[bi]) bi = k;
+        if (buck[bi] / n >= 0.5) out = DIR8[bi];
+      }
+    }
+    MEMBER_DIR.set(i, out);
+    return out;
+  }
+
+  /** 一個站（group）入面有冇「唔同方向」嘅月台；有就回 [{dir, members}]（多的在前）。 */
+  function groupSides(g) {
+    if (SIDES_CACHE.has(g.key)) return SIDES_CACHE.get(g.key);
+    const by = new Map();
+    for (const i of g.members) {
+      const d = memberDir(i);
+      if (!d) continue;
+      if (!by.has(d)) by.set(d, []);
+      by.get(d).push(i);
+    }
+    const out = by.size >= 2
+      ? [...by].map(([dir, members]) => ({ dir, members })).sort((a, b) => b.members.length - a.members.length)
+      : null;
+    SIDES_CACHE.set(g.key, out);
+    return out;
+  }
+
+  const idsOf = members => members.map(i => STOPS[i][1]).filter(Boolean);
+
+  /** 用官方 stop id 砌返一個「只得呢個方向」嘅 group（cache key 唔同，唔會撞）。 */
+  function filteredGroup(g0, ids) {
+    const members = ids.map(id => STOP_INDEX_BY_ID.get(id)).filter(v => v != null);
+    return { ...g0, members, key: g0.key + '#' + ids.join(',') };
+  }
+
+  function savedSide(g0, ids) {
+    const cnt = new Map();
+    for (const id of ids) {
+      const i = STOP_INDEX_BY_ID.get(id);
+      if (i == null) continue;
+      const d = memberDir(i);
+      if (d) cnt.set(d, (cnt.get(d) || 0) + 1);
+    }
+    let best = '', bn = 0;
+    for (const [k, v] of cnt) if (v > bn) { best = k; bn = v; }
+    return best;
   }
 
   /** 只有「同一個名有幾個站、而且方向分得開」先標，否則唔加（唔好嘈）。 */
@@ -671,14 +753,19 @@
     </div>` : '';
 
     const stopHtml = myStops.map(x => {
-      const g = GROUP_BY_KEY.get(x.k), d = groupDist(g);
-      return `<div class="card" data-g="${esc(g.key)}">
+      const g0 = GROUP_BY_KEY.get(x.k);
+      if (!g0) return '';
+      const ids = x.m && x.m.length ? x.m : null;
+      const g = ids ? filteredGroup(g0, ids) : g0;
+      const side = ids ? savedSide(g0, ids) : '';
+      const d = groupDist(g0);
+      return `<div class="card" data-g="${esc(g0.key)}"${ids ? ` data-m="${esc(ids.join(','))}"` : ''}>
         <div class="card-h">
           <div class="grow">
-            <h2>${esc(g.name)}${mapBtn(g)}</h2>
-            <div class="meta">${esc(CO[g.co])}${g.members.length > 1 ? ' · ' + g.members.length + ' 個月台' : ''}${d != null ? ' · ' + fmtDist(d) : ''}</div>
+            <h2>${esc(g0.name)}${side ? ` <span class="dirchip">${side}</span>` : ''}${mapBtn(g0)}</h2>
+            <div class="meta">${esc(CO[g0.co])}${g.members.length > 1 ? ' · ' + g.members.length + ' 個月台' : ''}${d != null ? ' · ' + fmtDist(d) : ''}</div>
           </div>
-          <button class="star on" data-star="${esc(g.key)}" aria-label="移除">★</button>
+          <button class="star on" data-star="${esc(g0.key)}" data-m="${ids ? esc(ids.join(',')) : ''}" aria-label="移除">★</button>
         </div>
         <ul class="rows rows-link"><li class="row"><span class="dest muted">載入中…</span></li></ul>
       </div>`;
@@ -795,7 +882,9 @@
   async function refreshCards(my) {
     const cards = [...$view.querySelectorAll('[data-g]')];
     await Promise.all(cards.map(async c => {
-      const g = GROUP_BY_KEY.get(c.dataset.g);
+      const g0 = GROUP_BY_KEY.get(c.dataset.g);
+      const ids = (c.dataset.m || '').split(',').filter(Boolean);
+      const g = g0 && (ids.length ? filteredGroup(g0, ids) : g0);
       const ul = c.querySelector('.rows');
       if (!g || !ul) return;
       try {
@@ -858,6 +947,7 @@
     hlCtx = hl ? { groupKey: key, hl, until: Date.now() + HL_MS } : null;
     pinCtx = hl ? { groupKey: key, key: hl } : null;
     const d = groupDist(g);
+    const sides = groupSides(g);
     $view.innerHTML = `
       <div class="backline"><button id="back">‹ 返回</button><span class="t">${esc(CO[g.co])}</span></div>
       <div class="card">
@@ -869,6 +959,11 @@
           </div>
           <button class="star ${isStopSaved(key) ? 'on' : ''}" id="star" aria-label="收藏成個站">★</button>
         </div>
+        ${sides ? `<div class="sidesave" id="sidesave">
+          <span class="ss-lbl">收藏</span>
+          <button class="ss-b" data-m="">全部 ${g.members.length} 個月台</button>
+          ${sides.map(x => { const ids = idsOf(x.members); return `<button class="ss-b" data-m="${esc(ids.join(','))}">${x.dir} ${x.members.length} 個</button>`; }).join('')}
+        </div>` : ''}
         <ul class="rows" id="srows"><li class="row"><span class="dest muted">載入中…</span></li></ul>
       </div>
       <div class="hint">撳路線一行 → 睇該路線全部站；撳右邊 ☆ → 只收藏呢條線喺呢個站</div>
@@ -876,10 +971,24 @@
 
     wireIds();
     document.getElementById('back').onclick = () => history.back();
-    document.getElementById('star').onclick = e => {
-      toggleStop(key);
-      e.currentTarget.classList.toggle('on', isStopSaved(key));
+    const paintSides = () => {
+      const box = document.getElementById('sidesave');
+      if (!box) return;
+      box.querySelectorAll('.ss-b').forEach(x => {
+        const ids = x.dataset.m ? x.dataset.m.split(',') : null;
+        x.classList.toggle('on', isStopSaved(key, ids));
+      });
+      const st = document.getElementById('star');
+      if (st) st.classList.toggle('on', isStopSaved(key) || [...box.querySelectorAll('.ss-b.on')].length > 0);
     };
+    document.getElementById('star').onclick = () => {
+      toggleStop(key);
+      paintSides();
+    };
+    document.querySelectorAll('#sidesave .ss-b').forEach(b => {
+      b.onclick = () => { toggleStop(key, b.dataset.m ? b.dataset.m.split(',') : null); paintSides(); };
+    });
+    paintSides();
     loadGroupRows(g, hl);
   }
 
@@ -901,7 +1010,8 @@
         const key = sr.r + '|' + sr.b;
         if (have.has(key)) continue;
         have.add(key);
-        rows.push({ key, co: g.co, route: sr.r, dir: sr.b, dest: labels(sr).d, etas: [], rmk: '今日／而家冇班次', next: Infinity, static: true });
+        const mi = g.members.find(m => STOP_ROUTES[m].includes(sr.k));
+        rows.push({ key, co: g.co, route: sr.r, dir: sr.b, dest: labels(sr).d, etas: [], rmk: '今日／而家冇班次', next: Infinity, static: true, si: mi });
       }
       rows.sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity)
         || a.route.localeCompare(b.route, 'en', { numeric: true })
@@ -912,7 +1022,7 @@
       const ordered = top
         ? rows.slice().sort((a, b) => Number(b.route + '|' + b.dir === top) - Number(a.route + '|' + a.dir === top))
         : rows;
-      ul.innerHTML = ordered.map(r => {
+      const rowHtml = r => {
         const on = isTripSaved(g.key, r.route, r.dir);
         const isHl = active && active === r.route + '|' + r.dir;
         return `<li class="row rowlink${isHl ? ' hl' : ''}" data-route="${esc(routeKeyFor(g, r.route, r.dir))}" data-hl="${esc(r.route + '|' + r.dir)}">
@@ -921,7 +1031,27 @@
           <span class="etas">${chips(r)}</span>
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.route + '|' + r.dir)}" data-gk="${esc(g.key)}" data-dest="${esc(r.dest || '')}" aria-label="收藏班次">★</button>
         </li>`;
-      }).join('') || '<li class="row"><span class="dest muted">暫無班次資料</span></li>';
+      };
+      /* 同一個站合併咗兩個方向嘅月台時，唔好兩邊撈埋一份清單 —— 分開兩段，
+         每段寫明方向（北行／南行），咁就知自己應該行去邊一邊等車。 */
+      const sides = groupSides(g);
+      let listHtml;
+      if (sides) {
+        const buckets = new Map(sides.map(x => [x.dir, []]));
+        const rest = [];
+        for (const r of ordered) {
+          const d = r.si != null ? memberDir(r.si) : '';
+          (buckets.has(d) ? buckets.get(d) : rest).push(r);
+        }
+        listHtml = [...buckets].filter(([, rs]) => rs.length).map(([dir, rs]) =>
+          `<li class="sechead"><span>${dir}</span><span class="sc-n">${rs.length} 條線</span></li>` + rs.map(rowHtml).join('')
+        ).join('') + (rest.length
+          ? `<li class="sechead"><span>未能判斷方向</span><span class="sc-n">${rest.length} 條線</span></li>` + rest.map(rowHtml).join('')
+          : '');
+      } else {
+        listHtml = ordered.map(rowHtml).join('');
+      }
+      ul.innerHTML = listHtml || '<li class="row"><span class="dest muted">暫無班次資料</span></li>';
     } catch (e) {
       window.__busErr = String((e && e.stack) || e);
       ul.innerHTML = '<li class="row"><span class="dest warn">未能取得資料，請檢查網絡</span></li>';
@@ -3132,8 +3262,9 @@
 
     const star = e.target.closest('[data-star]');
     if (star) {
-      toggleStop(star.dataset.star);
-      star.classList.toggle('on', isStopSaved(star.dataset.star));
+      const ids = star.dataset.m ? star.dataset.m.split(',') : null;
+      toggleStop(star.dataset.star, ids);
+      star.classList.toggle('on', isStopSaved(star.dataset.star, ids));
       if ((location.hash || '#/saved') === '#/saved') renderSaved();
       return;
     }
