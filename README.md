@@ -144,7 +144,7 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - 右上大 `★` 照舊＝收藏成個站（全部方向）
 - 判斷唔到方向嘅路線會歸入「未能判斷方向」段，唔會靜靜雞漏（罕有）
 
-## 設計風格：預設 / Chase（v158）
+## 設計風格：預設 / Chase / Wise（v158／v159）
 
 設定頁多咗「設計風格」：
 
@@ -158,6 +158,14 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
   - 深色模式用 Chase Navy（canvas `#06162b`、card `#0b2445`、band `#0b4fc4`）
 - 開咗 Chase 會蓋過「強調色」（Chase 只認自己嗰隻藍）
 - 實作：`prefs.skin`（`default|chase`）→ `document.documentElement.dataset.skin`，CSS 用 `html[data-skin="chase"]` 覆寫 tokens ＋ 元件
+
+### Wise（v159，[getdesign.md/wise](https://getdesign.md/wise/design-md)）
+
+- Wise Green `#9fe870` 做 CTA（文字用 ink `#0e0f0c`，唔用白字）；active `#cdffad`、tint `#e2f6d5`
+- **Sage canvas `#e8ebe6`** + 白卡（靠表面對比做 elevation，**完全冇陰影**）
+- **Inter**（Wise Sans 替代）400／600／900，標題 weight 900
+- **24px pill**：按鈕、卡片；chips 用 pill；輸入框 12px
+- 深色：canvas `#0e0f0c`、card `#191b16`
 
 ## P8 附近：三大類改成分頁（v157）
 

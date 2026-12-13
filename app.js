@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v158';
+  const BUILD = 'v159';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -42,21 +42,31 @@
 
   /* 設計風格（skin）：default = 原本青色圓潤風；chase = Chase DESIGN.md 那套
      （Chase Blue、Open Sans、4–8px 圓角、hairline + 單層陰影）。 */
+  const SKIN_FONTS = {
+    chase: 'https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700&display=swap',
+    wise: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;600;900&display=swap',
+  };
+  const SKIN_COLOR = { default: '#0d97ab', chase: '#0060f0', wise: '#9fe870' };
   function applySkin() {
-    const skin = prefs.skin === 'chase' ? 'chase' : 'default';
+    const skin = SKIN_FONTS[prefs.skin] ? prefs.skin : 'default';
     document.documentElement.dataset.skin = skin;
-    const has = document.getElementById('osfont');
-    if (skin === 'chase' && !has) {
-      const pc1 = document.createElement('link'); pc1.rel = 'preconnect'; pc1.href = 'https://fonts.gstatic.com'; pc1.crossOrigin = 'anonymous';
-      const l = document.createElement('link');
-      l.id = 'osfont'; l.rel = 'stylesheet';
-      l.href = 'https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700&display=swap';
-      document.head.append(pc1, l);
-    } else if (skin !== 'chase' && has) {
-      has.remove();
+    /* 只有非預設風格先載入字體（預設零額外 request）；離線就 fallback 系統字 */
+    let link = document.getElementById('skinfont');
+    const href = SKIN_FONTS[skin];
+    if (href) {
+      if (!link) {
+        const pc = document.createElement('link');
+        pc.rel = 'preconnect'; pc.href = 'https://fonts.gstatic.com'; pc.crossOrigin = 'anonymous';
+        link = document.createElement('link');
+        link.id = 'skinfont'; link.rel = 'stylesheet';
+        document.head.append(pc, link);
+      }
+      if (link.href !== href) link.href = href;
+    } else if (link) {
+      link.remove();
     }
     const mt = document.querySelector('meta[name="theme-color"]');
-    if (mt) mt.content = skin === 'chase' ? '#0060f0' : '#0d97ab';
+    if (mt) mt.content = SKIN_COLOR[skin] || SKIN_COLOR.default;
   }
   applySkin();
   if (!prefs._mig2) {                                 // 一次性：舊預設步行速度 0.5 → 1.0 m/s
@@ -2089,7 +2099,7 @@
         <div class="setrow">
           <div class="grow"><div class="setlabel">設計風格</div>
             <div class="meta">預設＝本來嘅青色圓潤風；Chase＝Chase Blue + Open Sans + 細圓角、hairline 邊框（會蓋過下面嘅強調色）</div></div>
-          <select id="skin" class="numinput">${[['default', '預設'], ['chase', 'Chase']]
+          <select id="skin" class="numinput">${[['default', '預設'], ['chase', 'Chase'], ['wise', 'Wise']]
             .map(([v, l]) => `<option value="${v}"${(prefs.skin || 'default') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         </div>
         <div class="setrow">
@@ -2150,7 +2160,7 @@
     };
     const skIn = document.getElementById('skin');
     if (skIn) skIn.onchange = () => {
-      prefs.skin = skIn.value === 'chase' ? 'chase' : 'default';
+      prefs.skin = SKIN_FONTS[skIn.value] ? skIn.value : 'default';
       writePrefs();
       applySkin();
       renderSettings();                               // 強調色嗰行要跟住變灰／提示

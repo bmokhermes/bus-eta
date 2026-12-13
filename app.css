@@ -564,3 +564,55 @@ html[data-skin="chase"] .subtab.on{background:var(--accent-soft); border-color:v
 /* 主按鈕：Chase Blue 實心（hover/press 用 Press Navy） */
 html[data-skin="chase"] .pill{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
 html[data-skin="chase"] .pill:active{background:#002f6c; border-color:#002f6c}
+
+/* ================= 設計風格：Wise（getdesign.md/wise）=================
+   Lime-green CTA on sage canvas、Inter（substitute for Wise Sans）、24px pill 圓角、
+   靠表面對比做 elevation（唔用陰影）。 */
+html[data-skin="wise"]{
+  --bg:#e8ebe6; --card:#ffffff;
+  --ink:#0e0f0c; --ink2:#5c5e5a; --line:#d5d8d0;
+  --accent:#9fe870; --accent-ink:#163300; --accent-soft:#e2f6d5; --warn:#b86700;
+  --radius:24px; --shadow:none;
+  --wise-sans:"Inter",-apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans HK","Noto Sans CJK TC",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  html[data-skin="wise"]{
+    --bg:#0e0f0c; --card:#191b16;
+    --ink:#f3f5ef; --ink2:#b6b8b1; --line:#2b2f27;
+    --accent:#9fe870; --accent-ink:#cdffad; --accent-soft:#23301a; --warn:#ffd11a;
+    --shadow:none;
+  }
+}
+html[data-skin="wise"] body{font-family:var(--wise-sans); font-size:15.5px; line-height:1.5}
+/* 卡片：白卡浮喺 sage canvas，靠表面對比（無陰影、無邊框） */
+html[data-skin="wise"] .card{border:0; box-shadow:none}
+html[data-skin="wise"] .card-h h2{font-weight:900; letter-spacing:-.3px}
+html[data-skin="wise"] .sec-title{font-weight:600; letter-spacing:0}
+/* 按鈕：24px pill，Wise green 底 + ink 字 */
+html[data-skin="wise"] .pill{border:0; background:var(--accent); color:#0e0f0c; border-radius:999px; font-weight:600}
+html[data-skin="wise"] .pill:active{background:#cdffad}
+html[data-skin="wise"] .iconbtn{border:1px solid var(--line); background:#fff; color:#0e0f0c; border-radius:999px}
+@media (prefers-color-scheme: dark){
+  html[data-skin="wise"] .iconbtn{background:#191b16; color:var(--ink)}
+}
+html[data-skin="wise"] .brand .logo{background:var(--accent); border-radius:999px; box-shadow:none}
+html[data-skin="wise"] .brand .logo svg{filter:brightness(0)}
+/* 列表 row / chips：較細嘅軟圓角 */
+html[data-skin="wise"] .hit{border-radius:16px}
+html[data-skin="wise"] .stag{background:var(--accent-soft); border:0; border-radius:999px; color:#163300; font-weight:600}
+html[data-skin="wise"] .dirchip{background:var(--accent-soft); border:0; border-radius:999px; color:#163300}
+html[data-skin="wise"] .co, html[data-skin="wise"] .badge{border-radius:12px}
+html[data-skin="wise"] .tabs .tab.on{border-bottom-color:var(--ink); color:var(--ink)}
+html[data-skin="wise"] .subtabs .subtab,
+html[data-skin="wise"] .ss-b{border:1px solid var(--line); border-radius:999px}
+html[data-skin="wise"] .subtabs .subtab.on,
+html[data-skin="wise"] .ss-b.on{background:var(--accent); border-color:var(--accent); color:#0e0f0c; font-weight:700}
+html[data-skin="wise"] .tabbar .tab.active{color:var(--ink)}
+html[data-skin="wise"] .searchbox input{border:1px solid var(--line); border-radius:12px; background:var(--card)}
+html[data-skin="wise"] .searchbox input:focus{border-color:var(--ink); outline:none}
+@media (prefers-color-scheme: dark){
+  html[data-skin="wise"] .stag,
+  html[data-skin="wise"] .dirchip{color:#cdffad}
+  html[data-skin="wise"] .subtabs .subtab.on,
+  html[data-skin="wise"] .ss-b.on{color:#0e0f0c}
+}
