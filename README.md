@@ -167,6 +167,26 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - **24px pill**：按鈕、卡片；chips 用 pill；輸入框 12px
 - 深色：canvas `#0e0f0c`、card `#191b16`
 
+## 綠色專線小巴（GMB ETA）
+
+TD 嘅專線小巴實時到站 API（`https://data.etagmb.gov.hk`），同巴士共用一套 UI。
+
+**資料**：`scripts/fetch_gmb.py` → `data/gmb.json`（手動 refresh）
+- `/route/{HKI|KLN|NT}` 取路線號 → `/route/{reg}/{code}` 取 `route_id`、方向、班次表（headway）
+- `/route-stop/{route_id}/{route_seq}` 取站序同站名；`/stop/{stop_id}` 取 WGS84 座標
+- 輸出 `{v, stops:[[id,name,en,lat,lon]], routes:[{k,id,s,r,reg,o,d,hw,p}]}`
+
+**App 併入方式**：`loadGmb()` 喺**首屏畫完之後**背景載入 → 併入同一套 `STOPS`／`ROUTES`（`co='G'`）→ `buildGroups()` 重建 → 重畫。所以附近、搜尋、站頁、方向分段、收藏、兩地搜尋全部自動支援。
+- 小巴 badge 綠色（`.co.gmb` / `.badge.gmb`）
+- 路線號搜尋每個公司上限 20 條，小巴再收窄到 10（`Search.rank({capByCo:{G:10}})`），唔會淹沒巴士
+- 班次：`gmbLine()` 讀 headway 表 →「約 X 分鐘一班」／服務時段
+- ETA：站頁用 `/eta/stop/{stop_id}`（一次拎晒該站所有小巴線）；路線頁用 `/eta/route-stop/{rid}/{seq}/{stop_seq}`（API 冇「整條線」版本，會回 500）
+
+**注意**
+- 呢個 API 有 WAF：短時間大量請求會全站 403（HTML 錯誤頁）幾分鐘至幾十分鐘。腳本已加全域節流（0.35s／請求）、每回應 cache（`~/.cache/gmb_raw`）、403 退避重試；重跑先用 cache。
+- urllib 會被 TLS 指紋擋（403），腳本改用 `curl`。
+- v1 **唔加入「路線規劃／轉車」**（`usable` 過濾咗 `co==='G'`），避免 1,000+ 變體拖慢配對。
+
 ## 地名搜尋層（v162）
 
 **問題**：站名 ≠ 地名。`屯門公路轉車站 尖沙咀` 搵唔到 260X（佢屯門→紅磡方向嘅尖沙咀落車站叫「廣東道,新港中心」）；`長沙灣 樂富` 搵唔到 2B／2F（佢哋停「橫頭磡邨」）。

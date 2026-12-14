@@ -221,10 +221,12 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .hit:last-of-type{border-bottom:0; border-radius:0 0 var(--radius) var(--radius)}
 .hit .co{font-size:11px; font-weight:700; padding:3px 7px; border-radius:6px; background:var(--accent-soft); color:var(--accent-ink); white-space:nowrap}
 /* 九巴 red / 城巴 yellow, on chips and route badges */
+.co.gmb{background:#0a8f5b; color:#fff}
 .co.kmb{background:#e2231a; color:#fff}
 .co.ctb{background:#ffd400; color:#12265f}
 .badge.kmb{background:#fff; color:#111; border:1.5px solid #e2231a; padding:4px 7px}
 .badge.ctb{background:#ffd400; color:#12265f; border:1.5px solid #ffd400; padding:4px 7px}
+.badge.gmb{background:#fff; color:#07643f; border:1.5px solid #0a8f5b; padding:4px 7px}
 .hit .t{flex:1; min-width:0}
 .hit .t .n{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .hit .t .s{font-size:12px; color:var(--ink2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}

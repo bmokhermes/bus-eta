@@ -5,14 +5,17 @@
   const API = {
     kmbStop: id => `https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/${encodeURIComponent(id)}`,
     ctbEta: (id, route) => `https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/${encodeURIComponent(id)}/${encodeURIComponent(route)}`,
+    /* 綠色專線小巴（TD data.etagmb.gov.hk）：一個站嘅所有小巴線／一條線指定站 */
+    gmbStop: id => `https://data.etagmb.gov.hk/eta/stop/${encodeURIComponent(id)}`,
+    gmbRouteStop: (rid, seq, sseq) => `https://data.etagmb.gov.hk/eta/route-stop/${rid}/${seq}/${sseq}`,
   };
-  const CO = { K: '九巴', C: '城巴' };
-  const COC = { K: 'kmb', C: 'ctb' };
+  const CO = { K: '九巴', C: '城巴', G: '小巴' };
+  const COC = { K: 'kmb', C: 'ctb', G: 'gmb' };
   const SAVED_KEY = 'buseta.saved.v2';
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v163';
+  const BUILD = 'v164';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -22,6 +25,7 @@
   const MEMBER_DIR = new Map(), SIDES_CACHE = new Map();
   let saved = [], geo = null, geoAt = 0, posErr = false, timer = null, seq = 0;
   let PLACES = null, placesLoading = null, STOP_NAMES = [], STOP_PTS = [];
+  const GMB_BY_ID = new Map();          // "route_id|route_seq" → route key（小巴 ETA 只回 id）
   const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, theme: 'auto', skin: 'default' };
   let prefs = { ...PREF_DEFAULTS };
   // 機場／口岸線只可以做「目的地本身就係機場／口岸」嘅方案，唔可以做中途轉車程
@@ -93,6 +97,38 @@
     for (const r of ROUTES) for (const i of r.p) STOP_ROUTES[i].push(r.k);
     STOP_NAMES = STOPS.map(s => ((s[2] || '') + ' ' + (s[3] || '')).toLowerCase());
     STOP_PTS = STOPS.map(s => [s[4], s[5]]);
+  }
+
+  let _gmbDone = false;
+  async function loadGmb() {
+    if (_gmbDone) return false;
+    _gmbDone = true;
+    try { await mergeGmb(); return true; } catch (e) { console.warn('gmb skipped', e); return false; }
+  }
+
+  async function mergeGmb() {
+    const res = await fetch('./data/gmb.json');
+    if (!res.ok) return;
+    const db = await res.json();
+    const base = STOPS.length;
+    for (const s of (db.stops || [])) {
+      STOPS.push(['G', String(s[0]), s[1] || s[2] || '', s[2] || '', s[3], s[4]]);
+      STOP_ROUTES.push([]);              // 新站要有自己嘅路線清單，否則 buildGroups 會爆
+    }
+    for (const r of (db.routes || [])) {
+      const p = (r.p || []).map(i => base + i).filter(i => i >= base && i < STOPS.length);
+      if (p.length < 2) continue;
+      const route = {
+        k: r.k, co: 'G', r: r.r, b: r.s === '2' ? 'I' : 'O', s: String(r.s || '1'),
+        id: r.id, reg: r.reg, o: r.o || '', d: r.d || '', oe: r.oe || '', de: r.de || '',
+        desc: r.desc || '', hw: r.hw || [], p,
+      };
+      if (ROUTE_BY_KEY.has(route.k)) continue;
+      ROUTES.push(route);
+      ROUTE_BY_KEY.set(route.k, route);
+      for (const i of p) STOP_ROUTES[i].push(route.k);
+      GMB_BY_ID.set(r.id + '|' + String(r.s || '1'), route.k);
+    }
   }
 
   /* ---------- 地名層（data/places.json）----------
@@ -293,6 +329,15 @@
         if (STOPS[i][0] === 'K') {
           const j = await getJson(API.kmbStop(id));
           for (const e of (j.data || [])) add(e.route, e.dir, e.service_type, e.dest_tc || e.dest_en, e.eta, e.rmk_tc, i + '|' + e.service_type, i);
+        } else if (STOPS[i][0] === 'G') {
+          const j = await getJson(API.gmbStop(id));
+          for (const e of (j.data || [])) {
+            if (!e.enabled) continue;
+            const k = GMB_BY_ID.get(e.route_id + '|' + e.route_seq);
+            const R = k && ROUTE_BY_KEY.get(k);
+            if (!R) continue;
+            for (const t of (e.eta || [])) add(R.r, R.b, '', R.d, t.timestamp, t.remarks_tc, 'g' + i, i);
+          }
         } else {
           const keys = STOP_ROUTES[i].filter(k => k.startsWith('C:'));
           const res = await Promise.all(keys.map(async k => {
@@ -1463,7 +1508,7 @@
     if (!board.size || !alight.size) return { direct: [], transfer: [] };
 
     const night = new Date().getHours() < 5 || new Date().getHours() >= 23;
-    const usable = ROUTES.filter(r => night || !/^N\d/i.test(r.r));   // 通宵線唔好日頭建議
+    const usable = ROUTES.filter(r => r.co !== 'G' && (night || !/^N\d/i.test(r.r)));   // 通宵線唔好日頭建議；小巴暫唔入轉車方案
 
     const out = [];
     for (const r of usable) {
@@ -2399,6 +2444,25 @@
   }
   const schedOf = r => (SCHED ? Sched.lookup(SCHED, r.co, r.r) : null);
 
+  /** 小巴班次：API 嘅 headway 表 → 「約 X 分鐘一班」；唔喺服務時間就顯示服務時段。 */
+  function gmbLine(r) {
+    const hw = r.hw || [];
+    if (!hw.length) return '';
+    const hk = new Date(Date.now() + 8 * 3600 * 1000);       // 資料係香港時間，唔可以用機身時區
+    const wd = (hk.getUTCDay() + 6) % 7;                     // 0 = 星期一
+    const hm = String(hk.getUTCHours()).padStart(2, '0') + ':' + String(hk.getUTCMinutes()).padStart(2, '0');
+    let cur = null, first = '', last = '';
+    for (const [mask, st, en, f, fu] of hw) {
+      if (String(mask).replace('H', '')[wd] !== '1') continue;
+      if (st && (!first || st < first)) first = st;
+      if (en && en > last) last = en;
+      if ((!st || hm >= st) && (!en || hm <= en)) cur = f || fu || cur;
+    }
+    if (cur) return '約 ' + cur + ' 分鐘一班';
+    if (first) return '服務 ' + first + (last ? '–' + last : ' 起');
+    return '';
+  }
+
   /* ---------- 附近（#/toilet，P8）：洗手間 ｜ 持牌食肆 ｜ 泊車 ---------- */
   let nearTab = 'toilet';                              // 'toilet' | 'food' | 'parking'
   let FOOD_ROWS = null, foodLoading = null, fqTimer = null;
@@ -2884,7 +2948,7 @@
   function routeRowHtml(r, opts) {
     const o = opts || {};
     const e = schedOf(r), day = Sched.dayType();
-    const line = Sched.label(e, day);
+    const line = r.co === 'G' ? gmbLine(r) : Sched.label(e, day);
     const chips = kindTag(r) + Sched.tags(e).map(x => `<span class="stag">${esc(x)}</span>`).join('');
 
     /* Template B（v143）：共同資料（路線、tag、班次）先出，上車站放最底一行，
@@ -3098,7 +3162,7 @@
       .map(r => ({ score: 3, r }));                 // 經過命中站嘅線：排喺路線號命中之後
 
     const nd = r => { const n = nearestOnRoute(r); return n ? n.d : null; };
-    const routes = Search.rank({ matches: numMatches.concat(stopMatches), nd, cap: 40, perCo: 20 });
+    const routes = Search.rank({ matches: numMatches.concat(stopMatches), nd, cap: 40, perCo: 20, capByCo: { G: 10 } });
 
     /* 地名 → 名稱命中嘅站；路線號 → 呢條線沿線嘅站（冇站名命中時）。
        兩者最後都按距離排（冇 GPS 就保持原本次序）。 */
@@ -3277,6 +3341,13 @@
         bySeq.get(k).push(Date.parse(e.eta));
       }
       idxs.forEach((_, n) => { out[n] = bySeq.get(n + 1) || []; });
+    } else if (r.co === 'G') {
+      const res = await Promise.all(idxs.map(async (_, n) => {
+        try { return await getJson(API.gmbRouteStop(r.id, r.s || '1', n + 1)); } catch { return null; }
+      }));
+      res.forEach((j, n) => {
+        out[n] = ((j && j.data && j.data.eta) || []).filter(t => t.timestamp).map(t => Date.parse(t.timestamp));
+      });
     } else {
       const res = await Promise.all(idxs.map(async i => {
         try { return await getJson(API.ctbEta(STOPS[i][1], r.r)); } catch { return null; }
@@ -3716,7 +3787,18 @@
       }
       loadWeather();
       autotick();
-    } catch {
+      /* 綠色專線小巴（data/gmb.json，~1 MB）唔阻塞首屏：畫完先背景抓，併入同一套
+         STOPS／ROUTES，再重建分組同重畫。失敗就當冇小巴，唔影響巴士。 */
+      loadGmb().then(ok => {
+        if (!ok) return;
+        buildGroups();
+        STOP_NAMES = STOPS.map(s => ((s[2] || '') + ' ' + (s[3] || '')).toLowerCase());
+        STOP_PTS = STOPS.map(s => [s[4], s[5]]);
+        route();
+        refreshAll().catch(() => {});
+      });
+    } catch (e) {
+      window.__bootErr = String((e && e.stack) || e);
       $view.innerHTML = '<div class="empty"><b>載入失敗</b>請連上網絡再開一次。</div>';
     }
   }

@@ -65,3 +65,13 @@ test('stopOrder() dedupes groups and keeps the earliest sequence', () => {
   ]);
   assert.deepEqual(out, [{ key: 'a', n: 1 }, { key: 'b', n: 2 }]);
 });
+
+test('rank() honours capByCo while still filling the overall cap', () => {
+  const m = [];
+  for (let i = 0; i < 12; i++) m.push({ score: 0, r: { co: 'G', r: 'G' + i, b: 'O' } });
+  m.push({ score: 0, r: { co: 'K', r: '9', b: 'O' } });
+  const out = Search.rank({ matches: m, nd: () => 100, capByCo: { G: 4 }, cap: 40 });
+  assert.equal(out.filter(r => r.co === 'G').length, 12, '超出上限嘅小巴會排後面但唔會消失');
+  assert.equal(out.slice(0, 5).filter(r => r.co === 'G').length, 4, '頭 5 個位最多 4 條小巴');
+  assert.ok(out.slice(0, 5).some(r => r.co === 'K'), '巴士要喺頭 5 個位出現，唔好被小巴擠走');
+});
