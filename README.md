@@ -167,6 +167,20 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - **24px pill**：按鈕、卡片；chips 用 pill；輸入框 12px
 - 深色：canvas `#0e0f0c`、card `#191b16`
 
+## 地名搜尋層（v162）
+
+**問題**：站名 ≠ 地名。`屯門公路轉車站 尖沙咀` 搵唔到 260X（佢屯門→紅磡方向嘅尖沙咀落車站叫「廣東道,新港中心」）；`長沙灣 樂富` 搵唔到 2B／2F（佢哋停「橫頭磡邨」）。
+
+**做法**
+- `scripts/build_places.py` → `data/places.json`（87 個地名，7.4 KB）：中心點＝站名含該詞嘅站平均；另存 `geo` 旗標、別名關鍵字（尖沙咀→尖東、樂富→橫頭磡…）、直名站數 `s`、範圍內站數 `in`
+- `p90 > 1500m` 嘅大區（屯門、大埔、沙田等 16 個）設 `geo:false`，只用站名＋別名，唔做距離擴展
+- `lib/place.js`：`build / lookup / resolve / label`，`resolve()` 回傳 `{ strict, geo, set }`
+- 兩地搜尋 `routesTouching(sets, strictSets)`：`set = strict ∪ geo`；**站名直接命中排先**（`loose` 計數），之後才比車站序／距離
+- UI：結果頂 `.placerow`「尖沙咀：連方圓 450 米內 106 個站」＋「只搜站名」toggle（`prefs.placeOn`）；兩個詞重疊 ≥60% 出「係同一個地方」提示
+- 設定頁「地名搜尋半徑」（`prefs.placeM`，預設 **450**，200–1500，附「預設」掣）
+
+**實測**：`屯門公路轉車站 尖沙咀` → 260X（上車 #11 → 落車 廣東道,新港中心 #16）；`長沙灣 樂富` → 2F／2B／A23（落車 嘉強苑）；`node --test` 57 pass。
+
 ## P8 分頁改 rubber segment（v160）
 
 參考 [React Bits · Rubber Segment](https://reactbits.dev/micro/rubber-segment)，純 CSS/JS 重寫（app 無 React／無 build step）：

@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v161';
+  const BUILD = 'v162';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -21,7 +21,8 @@
   const STOP_INDEX_BY_ID = new Map();   // 官方 stop id → STOPS index（收藏單一方向要用）
   const MEMBER_DIR = new Map(), SIDES_CACHE = new Map();
   let saved = [], geo = null, geoAt = 0, posErr = false, timer = null, seq = 0;
-  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, theme: 'auto', skin: 'default' };
+  let PLACES = null, placesLoading = null, STOP_NAMES = [], STOP_PTS = [];
+  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, theme: 'auto', skin: 'default' };
   let prefs = { ...PREF_DEFAULTS };
   // 機場／口岸線只可以做「目的地本身就係機場／口岸」嘅方案，唔可以做中途轉車程
   const isAirportLine = no => /^(A|E|NA)\d/i.test(String(no || '')) || /機場|口岸|港珠澳/.test(String(no || ''));
@@ -90,6 +91,22 @@
     ROUTE_BY_KEY = new Map(ROUTES.map(r => [r.k, r]));
     STOP_ROUTES = STOPS.map(() => []);
     for (const r of ROUTES) for (const i of r.p) STOP_ROUTES[i].push(r.k);
+    STOP_NAMES = STOPS.map(s => ((s[2] || '') + ' ' + (s[3] || '')).toLowerCase());
+    STOP_PTS = STOPS.map(s => [s[4], s[5]]);
+  }
+
+  /* ---------- 地名層（data/places.json）----------
+     站名 ≠ 地名：260X 屯門→紅磡嘅「尖沙咀」落車站叫「廣東道,新港中心」；2B/2F 停
+     「橫頭磡邨」而唔係「樂富」。所以打地名時要連方圓 prefs.placeM 米內嘅站一齊配對。 */
+  async function loadPlaces() {
+    if (PLACES) return PLACES;
+    if (!placesLoading) {
+      placesLoading = fetch('./data/places.json')
+        .then(r => (r.ok ? r.json() : null))
+        .then(raw => (PLACES = Place.build(raw)))
+        .catch(() => (PLACES = Place.build(null)));
+    }
+    return placesLoading;
   }
 
   /** Same-name stops within 150 m collapse into one 站, so platforms don't split a card. */
@@ -2131,6 +2148,14 @@
             <button class="pill" id="ic-reset">預設</button>
           </div>
         </div>
+        <div class="setrow">
+          <div class="grow"><div class="setlabel">地名搜尋半徑</div>
+            <div class="meta">米（預設 450，可調 200–1500）。打「尖沙咀」「樂富」呢類地名時，站名以外方圓幾多米內嘅站都當同一區——細啲更準，大啲更容易搵到路線</div></div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <input id="placem" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="1500" value="${Number(prefs.placeM) || 450}">
+            <button class="pill" id="pm-reset">預設</button>
+          </div>
+        </div>
       </div>
       <div class="card">
         <div class="setrow">
@@ -2187,6 +2212,17 @@
       const el = document.getElementById('interchangem');
       if (el) el.value = 500;
       CELLS = null;
+    };
+    const pmIn = document.getElementById('placem');
+    if (pmIn) pmIn.onchange = () => {
+      const v = Math.min(1500, Math.max(200, Math.round(Number(pmIn.value) || 450)));
+      prefs.placeM = v; pmIn.value = v; writePrefs();
+    };
+    const pmReset = document.getElementById('pm-reset');
+    if (pmReset) pmReset.onclick = () => {
+      prefs.placeM = 450; writePrefs();
+      const el = document.getElementById('placem');
+      if (el) el.value = 450;
     };
     const wsIn = document.getElementById('walkspeed');
     if (wsIn) wsIn.onchange = () => {
@@ -2813,33 +2849,29 @@
   }
 
   /** Routes whose stop list contains every token (e.g. 屯門 + 美孚). */
-  function routesTouching(tokens) {
-    const sets = tokens.map(tk => {
-      const t = tk.toLowerCase(), set = new Set();
-      for (let i = 0; i < STOPS.length; i++) {
-        const name = ((STOPS[i][2] || '') + ' ' + (STOPS[i][3] || '')).toLowerCase();
-        if (name.includes(t)) set.add(i);
-      }
-      return set;
-    });
+  /* sets[k] ＝ 第 k 個關鍵字嘅站集合（已包含地名展開）；strictSets[k] ＝ 只靠站名命中嗰啲。
+     loose ＝ 有幾個關鍵字係「靠地名範圍」而唔係站名直接命中（細＝越貼題）。 */
+  function routesTouching(sets, strictSets) {
     const hits = [];
     for (const r of ROUTES) {
       const pos = [];
-      let ok = true;
-      for (const set of sets) {
+      let ok = true, loose = 0;
+      for (let k = 0; k < sets.length; k++) {
         let hit = -1;
-        for (let n = 0; n < r.p.length; n++) if (set.has(r.p[n])) { hit = n; break; }
+        for (let n = 0; n < r.p.length; n++) if (sets[k].has(r.p[n])) { hit = n; break; }
         if (hit < 0) { ok = false; break; }
         pos.push(hit);
+        if (strictSets && strictSets[k] && !strictSets[k].has(r.p[hit])) loose += 1;
       }
-      if (ok) hits.push({ r, pos });
+      if (ok) hits.push({ r, pos, loose });
     }
-    // routes that visit the places in the typed order first
+    // 站名直接命中排先，然後先睇車站序／距離
     hits.sort((a, b) => {
       const aAsc = a.pos.every((v, i) => i === 0 || v > a.pos[i - 1]) ? 0 : 1;
       const bAsc = b.pos.every((v, i) => i === 0 || v > b.pos[i - 1]) ? 0 : 1;
       const da = stopDistM(a.r.p[a.pos[0]]), db = stopDistM(b.r.p[b.pos[0]]);
-      return aAsc - bAsc
+      return (a.loose - b.loose)
+        || aAsc - bAsc
         || (da == null ? Infinity : da) - (db == null ? Infinity : db)
         || a.r.r.localeCompare(b.r.r, 'en', { numeric: true })
         || a.r.co.localeCompare(b.r.co);
@@ -2893,7 +2925,10 @@
   }
 
   function renderPairSearch(box, tokens) {
-    const hits = routesTouching(tokens);
+    const res = tokens.map(tk => Place.resolve(PLACES, tk, {
+      names: STOP_NAMES, pts: STOP_PTS, radius: prefs.placeM, on: prefs.placeOn !== false,
+    }));
+    const hits = routesTouching(res.map(r => r.set), res.map(r => r.strict));
     const seen = new Set();
     const list = [];
     for (const h of hits) {
@@ -2912,10 +2947,13 @@
 
     /* 車站：每個地名各自一段（最多 6 個，按距離）。分開列出係因為「乜都搵唔到」通常
        只係另一邊嘅站被距離排到好後，唔代表冇站。 */
-    const stopGroups = tokens.map(tk => {
+    const stopGroups = tokens.map((tk, ti) => {
       const t = tk.toLowerCase();
+      const set = res[ti] ? res[ti].set : null;
+      const gk = new Set();                          // 地名展開到嘅站 → 佢哋所屬 group
+      if (set) for (const i of set) { const g = STOP_GROUP[i]; if (g) gk.add(g.key); }
       const gs = GROUPS.filter(g =>
-        g.name.toLowerCase().includes(t) || (g.nameEn || '').toLowerCase().includes(t));
+        g.name.toLowerCase().includes(t) || (g.nameEn || '').toLowerCase().includes(t) || gk.has(g.key));
       gs.sort((a, b) => {
         const da = groupDist(a), db = groupDist(b);
         if (da != null && db != null) return da - db;
@@ -2975,7 +3013,36 @@
       return;
     }
 
-    box.innerHTML = routeHtml + stopsHtml;
+    /* 兩個詞其實係同一個地方（例如「尖沙咀 尖沙咀」／「尖東 尖沙咀」）→ 提示，照出結果 */
+    const overlapMsg = (() => {
+      for (let i = 0; i < res.length; i++) {
+        for (let j = i + 1; j < res.length; j++) {
+          const A = res[i].set, B = res[j].set;
+          if (!A.size || !B.size) continue;
+          let inter = 0;
+          for (const x of A) if (B.has(x)) inter += 1;
+          if (inter / Math.min(A.size, B.size) >= 0.6) {
+            return `<div class="notice sm">「${esc(tokens[i])}」同「${esc(tokens[j])}」係同一個地方，試下用更明確嘅地名。</div>`;
+          }
+        }
+      }
+      return '';
+    })();
+
+    const chips = res.map((r, i) => {
+      if (!r.place) return '';
+      const on = prefs.placeOn !== false;
+      const n = r.set.size;
+      return `<div class="placerow"><span>${esc(Place.label(r, n, on))}</span>
+        <button class="pill" data-placeoff="${on ? '1' : '0'}">${on ? '只搜站名' : '用地名範圍'}</button></div>`;
+    }).join('');
+
+    box.innerHTML = overlapMsg + chips + routeHtml + stopsHtml;
+    box.querySelectorAll('[data-placeoff]').forEach(b => b.onclick = () => {
+      prefs.placeOn = b.dataset.placeoff !== '1';
+      writePrefs();
+      runSearch(tokens.join(' '));
+    });
     box.querySelectorAll('[data-route]').forEach(b => b.onclick = () => {
       const here = b.dataset.near;
       location.hash = '#/route/' + encodeURIComponent(b.dataset.route) + (here ? '?s=' + encodeURIComponent(here) : '');
@@ -2994,7 +3061,14 @@
       if (q && q.value.trim() === term) runSearch(term);   // repaint once, now with 班次
     });
     const tokens = term.trim().split(/[\s,，、]+/).filter(Boolean);
-    if (tokens.length >= 2) { renderPairSearch(box, tokens); return; }
+    if (tokens.length >= 2) {
+      if (!PLACES) loadPlaces().then(() => {
+        const q = document.getElementById('q');
+        if (q && q.value.trim() === term) runSearch(term);      // 載完再畫一次（多咗地名範圍）
+      });
+      renderPairSearch(box, tokens);
+      return;
+    }
     const t = term.toLowerCase();
 
     /* 路線號同地名用同一套規則，唔再係兩條唔同嘅路：
