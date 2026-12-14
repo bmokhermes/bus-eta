@@ -12,7 +12,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v162';
+  const BUILD = 'v163';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3029,13 +3029,15 @@
       return '';
     })();
 
-    const chips = res.map((r, i) => {
-      if (!r.place) return '';
-      const on = prefs.placeOn !== false;
-      const n = r.set.size;
-      return `<div class="placerow"><span>${esc(Place.label(r, n, on))}</span>
-        <button class="pill" data-placeoff="${on ? '1' : '0'}">${on ? '只搜站名' : '用地名範圍'}</button></div>`;
-    }).join('');
+    /* 一個 row 講晒所有地名（多數情況得一個），唔好逐個地名各佔一行 */
+    const onPlace = prefs.placeOn !== false;
+    const placeBits = res.map((r, i) => (r.place
+      ? `${esc(tokens[i])} <b>${r.set.size}</b> 站${r.place.geo ? '' : '（站名）'}`
+      : '')).filter(Boolean);
+    const chips = placeBits.length
+      ? `<div class="placerow"><span>${onPlace ? `地名範圍 方圓 ${Math.round(res.find(r => r.place).r)} 米` : '只計站名'}：${placeBits.join(' · ')}</span>
+          <button class="pill" data-placeoff="${onPlace ? '1' : '0'}">${onPlace ? '只搜站名' : '用地名範圍'}</button></div>`
+      : '';
 
     box.innerHTML = overlapMsg + chips + routeHtml + stopsHtml;
     box.querySelectorAll('[data-placeoff]').forEach(b => b.onclick = () => {
