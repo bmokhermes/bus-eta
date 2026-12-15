@@ -169,7 +169,15 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .jetas{flex:0 0 auto; display:flex; gap:6px; align-items:baseline; margin-left:auto; white-space:nowrap}
 .meta.sched{margin-top:2px; font-variant-numeric:tabular-nums}
 /* P4 路線主卡：標題放大 1.5×，細資料同路線號左邊內文對齊 */
-.rtcard h2{font-size:25.5px; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.rtcard h2{font-size:25.5px; line-height:1.15; display:flex; align-items:center; min-width:0}
+.rtcard h2 .rttext{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.backline .dirswap{margin-left:auto}
+.dirswap{
+  flex:0 0 auto; border:1px solid var(--line); background:var(--card); color:var(--accent-ink);
+  border-radius:999px; padding:4px 10px; font-size:12px; font-weight:700; white-space:nowrap;
+  flex:0 0 auto; max-width:132px; overflow:hidden; text-overflow:ellipsis; cursor:pointer;
+}
+.dirswap:active{background:var(--accent-soft)}
 .rtcard .card-h h2 .badge{font-size:22px; min-width:66px; padding:5px 10px; margin-right:10px}
 .rtcard .meta{font-size:13px}
 .rmeta{padding-left:11px}

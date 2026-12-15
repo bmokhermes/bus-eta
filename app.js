@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v176';
+  const BUILD = 'v177';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3496,10 +3496,15 @@
     const schLine = schedText(schE, schDay);
     const schTags = Sched.tags(schE).map(x => `<span class="stag">${esc(x)}</span>`).join('');
     $view.innerHTML = `
-      <div class="backline"><button id="back">‹ 返回</button><span class="t">${esc(CO[r.co])} ${esc(r.r)}</span></div>
+      <div class="backline"><button id="back">‹ 返回</button><span class="t">${esc(CO[r.co])} ${esc(r.r)}</span>${(() => {
+        const opp = [...ROUTE_BY_KEY.values()].find(x => x.k !== r.k && x.co === r.co && x.r === r.r && x.b !== r.b)
+          || [...ROUTE_BY_KEY.values()].find(x => x.k !== r.k && x.co === r.co && x.r === r.r && x.d && x.d !== r.d);
+        if (!opp || labels(r).o === labels(r).d) return '';
+        return `<button class="dirswap" data-dirswap="${esc(opp.k)}" aria-label="切換至反方向（往${esc(labels(opp).d)}）">⇄ 往${esc(labels(opp).d)}</button>`;
+      })()}</div>
       <div class="card rtcard">
         <div class="card-h"><div class="grow">
-          <h2><span class="badge ${COC[r.co]}">${esc(r.r)}</span>${esc(labels(r).o)} → ${esc(labels(r).d)}${schTags}</h2>
+          <h2><span class="badge ${COC[r.co]}">${esc(r.r)}</span><span class="rttext">${esc(labels(r).o)} → ${esc(labels(r).d)}</span>${schTags}</h2>
           <div class="meta rmeta"><span id="total">${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)}</span><span id="fareline"></span></div>
           ${schLine ? `<div class="meta sched rmeta" id="rtsched">${esc(schLine)}</div>` : ''}
         </div>
@@ -3536,13 +3541,26 @@
     (() => {
       const h2 = $view.querySelector('.rtcard h2');
       if (!h2) return;
+      const tt = $view.querySelector('.rtcard .rttext');
+      const stag = h2.querySelector('.stag');
+      if (!tt) return;
+      const fits = () => tt.scrollWidth <= tt.clientWidth;      // 1px 都會出省略號，所以要嚴格
       let fs = 25.5;
-      h2.style.fontSize = fs + 'px';
-      while (fs > 15 && h2.scrollWidth > h2.clientWidth + 1) {
-        fs -= 0.5;
-        h2.style.fontSize = fs + 'px';
+      const set = v => { fs = v; h2.style.fontSize = v + 'px'; };
+      set(25.5);
+      while (fs > 20 && !fits()) set(fs - 0.5);
+      if (!fits() && stag) {                 // 寧願收起「特別班次」tag，換大啲嘅標題字
+        stag.style.display = 'none';
+        set(24.5);
+        while (fs > 20 && !fits()) set(fs - 0.5);
       }
+      while (fs > 15 && !fits()) set(fs - 0.5);   // 真係好長就繼續縮到 15px 為止
     })();
+    const swap = $view.querySelector('[data-dirswap]');
+    if (swap) swap.onclick = () => {
+      const keep = new URLSearchParams((location.hash.split('?')[1]) || '').get('s');
+      location.hash = '#/route/' + encodeURIComponent(swap.dataset.dirswap) + (keep ? '?s=' + encodeURIComponent(keep) : '');
+    };
     const mark = $view.querySelector('.hit.here');
     if (mark) mark.scrollIntoView({ block: 'center' });
     const jump = document.getElementById('nearjump');
@@ -3556,7 +3574,7 @@
       /* behavior:'smooth' 喺部分 WebView／headless 完全冇效（實測唔動），所以即時跳，靠高亮話畀用戶知跳咗去邊 */
       window.scrollTo({ top: Math.max(0, Math.min(y, max)), behavior: 'auto' });
       row.classList.add('flash');
-      setTimeout(() => row.classList.remove('flash'), 1800);
+      setTimeout(() => row.classList.remove('flash'), 5000);
     };
     fillDurations(r, here, my);
     if (nearIdx >= 0) fillNearChips(r, nearIdx);
