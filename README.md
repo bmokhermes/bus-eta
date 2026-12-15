@@ -167,6 +167,11 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - **24px pill**：按鈕、卡片；chips 用 pill；輸入框 12px
 - 深色：canvas `#0e0f0c`、card `#191b16`
 
+## 設定頁整理（v167）
+- **移除「強調色」**：`html[data-theme=…]` 同 `html[data-skin=…]` 同特異度，skin 喺 CSS 後面 → skill 一揀就蓋過強調色，個掣等於冇用。已刪 UI、`prefs.theme`、`dataset.theme` 同 5 個顏色 block（連 dark 版）。要換色改 `--accent*` 或加 skin。
+- **兩個步行上限加「預設」掣**（1000／1000），跟轉車站半徑、地名半徑同一做法。
+- **移除「目的地」設定行**：caption 睇唔明，而且路線規劃頁本身可以設定／清除（`dest` 狀態保留，只係唔再喺設定頁顯示）。
+
 ## 路線規劃顯示「目前定位」（v166）
 起點卡同旅程卡第一行由「起點：我而家位置（GPS）」改成**目前定位：近 <最接近站名>（<距離>）**，第二行加：區名 · 座標 · ±準確度 · 幾時定位 · 「喺地圖睇」（Google Maps universal link，唔需要 key）。
 - 站名：用本地 `GROUPS`（巴士＋小巴），離線都用得；香港嘅站名本身就係街道／樓宇名，比純街道級 geocode 更準

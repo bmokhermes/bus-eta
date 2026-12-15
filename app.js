@@ -15,7 +15,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v166';
+  const BUILD = 'v167';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -26,7 +26,7 @@
   let saved = [], geo = null, geoAt = 0, posErr = false, timer = null, seq = 0;
   let PLACES = null, placesLoading = null, STOP_NAMES = [], STOP_PTS = [];
   const GMB_BY_ID = new Map();          // "route_id|route_seq" → route key（小巴 ETA 只回 id）
-  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, theme: 'auto', skin: 'default' };
+  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, skin: 'default' };
   let prefs = { ...PREF_DEFAULTS };
   // 機場／口岸線只可以做「目的地本身就係機場／口岸」嘅方案，唔可以做中途轉車程
   const isAirportLine = no => /^(A|E|NA)\d/i.test(String(no || '')) || /機場|口岸|港珠澳/.test(String(no || ''));
@@ -43,7 +43,6 @@
     prefs._mig1 = 1;
     writePrefs();
   }
-  document.documentElement.dataset.theme = prefs.theme || 'auto';
 
   /* 設計風格（skin）：default = 原本青色圓潤風；chase = Chase DESIGN.md 那套
      （Chase Blue、Open Sans、4–8px 圓角、hairline + 單層陰影）。 */
@@ -2237,15 +2236,9 @@
         ${row('showFare', '顯示車費', '路線頁同旅程卡顯示九巴分段車費（成人八達通上車票價）')}
         <div class="setrow">
           <div class="grow"><div class="setlabel">設計風格</div>
-            <div class="meta">預設＝本來嘅青色圓潤風；Chase＝Chase Blue + Open Sans + 細圓角、hairline 邊框（會蓋過下面嘅強調色）</div></div>
+            <div class="meta">預設＝本來嘅青色圓潤風；Chase＝Chase Blue + Open Sans + 細圓角、hairline 邊框；Wise＝Wise 綠 + Inter</div></div>
           <select id="skin" class="numinput">${[['default', '預設'], ['chase', 'Chase'], ['wise', 'Wise']]
             .map(([v, l]) => `<option value="${v}"${(prefs.skin || 'default') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-        </div>
-        <div class="setrow">
-          <div class="grow"><div class="setlabel">強調色</div>
-            <div class="meta">按鈕、路線徽章、選中狀態用嘅顏色；深淺跟隨系統設定，「跟隨系統」用預設青色</div></div>
-          <select id="theme" class="numinput">${[['auto','跟隨系統'],['blue','藍'],['violet','紫'],['green','綠'],['orange','橙'],['rose','玫紅']]
-            .map(([v, l]) => `<option value="${v}"${(prefs.theme || 'auto') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         </div>
         <div class="setrow">
           <div class="grow"><div class="setlabel">步行速度</div>
@@ -2255,12 +2248,18 @@
         <div class="setrow">
           <div class="grow"><div class="setlabel">起點 → 第一個站 步行上限</div>
             <div class="meta">米（預設 1000，可調 200–3000）。超出嘅站唔會做上車站</div></div>
-          <input id="boardm" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="3000" value="${Number(prefs.boardM) || 1000}">
+          <div style="display:flex;gap:6px;align-items:center">
+            <input id="boardm" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="3000" value="${Number(prefs.boardM) || 1000}">
+            <button class="pill" id="bm-reset">預設</button>
+          </div>
         </div>
         <div class="setrow">
           <div class="grow"><div class="setlabel">最後一個站 → 目的地 步行上限</div>
             <div class="meta">米（預設 1000，可調 200–3000）。超出嘅站唔會做落車站</div></div>
-          <input id="alightm" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="3000" value="${Number(prefs.alightM) || 1000}">
+          <div style="display:flex;gap:6px;align-items:center">
+            <input id="alightm" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="3000" value="${Number(prefs.alightM) || 1000}">
+            <button class="pill" id="am-reset">預設</button>
+          </div>
         </div>
         <div class="setrow">
           <div class="grow"><div class="setlabel">轉車站配對半徑</div>
@@ -2280,11 +2279,6 @@
         </div>
       </div>
       <div class="card">
-        <div class="setrow">
-          <div class="grow"><div class="setlabel">目的地</div>
-            <div class="meta">${dest ? esc(dest.name) + ' · 用嚟計落車站同步行距離' : '未設定 —— 撳「路線規劃」搜尋地址'}</div></div>
-          <a class="pill" href="#/dest">${dest ? '更改' : '設定'}</a>
-        </div>
         <div class="setrow"><div class="grow"><div class="setlabel">自動更新</div>
           <div class="meta">我的最愛／班次每 15 秒更新一次</div></div></div>
         <div class="setrow"><div class="grow">
@@ -2310,13 +2304,14 @@
       prefs.skin = SKIN_FONTS[skIn.value] ? skIn.value : 'default';
       writePrefs();
       applySkin();
-      renderSettings();                               // 強調色嗰行要跟住變灰／提示
     };
-    const thIn = document.getElementById('theme');
-    if (thIn) thIn.onchange = () => {
-      prefs.theme = thIn.value;
-      writePrefs();
-      document.documentElement.dataset.theme = prefs.theme;
+    const bmReset = document.getElementById('bm-reset');
+    if (bmReset) bmReset.onclick = () => {
+      prefs.boardM = 1000; writePrefs(); renderSettings();
+    };
+    const amReset = document.getElementById('am-reset');
+    if (amReset) amReset.onclick = () => {
+      prefs.alightM = 1000; writePrefs(); renderSettings();
     };
     const bmIn = document.getElementById('boardm');
     if (bmIn) bmIn.onchange = () => {
