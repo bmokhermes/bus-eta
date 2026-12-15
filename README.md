@@ -167,6 +167,13 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - **24px pill**：按鈕、卡片；chips 用 pill；輸入框 12px
 - 深色：canvas `#0e0f0c`、card `#191b16`
 
+## 路線規劃顯示「目前定位」（v166）
+起點卡同旅程卡第一行由「起點：我而家位置（GPS）」改成**目前定位：近 <最接近站名>（<距離>）**，第二行加：區名 · 座標 · ±準確度 · 幾時定位 · 「喺地圖睇」（Google Maps universal link，唔需要 key）。
+- 站名：用本地 `GROUPS`（巴士＋小巴），離線都用得；香港嘅站名本身就係街道／樓宇名，比純街道級 geocode 更準
+- 區名：`api.bigdatacloud.net/data/reverse-geocode-client`（免費、無 key、CORS `*`），每 ~110 米一格快取 30 日（`buseta.rgeo.v2`）。**官方 Nominatim 唔發 CORS header，瀏覽器用唔到**
+- 準確度：`getPosition()` 而家會傳 `p.coords.accuracy`，`setGeo`／`saveGeo`／`readGeo` 一路帶住
+- 排版：`.geoline` 用 inline-flex + `white-space:nowrap` 逐段換行，避免「喺地圖睇」被逐字斷開（320px 實測）
+
 ## 改名「出行通HK」（v165）
 `index.html`（`<title>`、`apple-mobile-web-app-title`、`.wordmark`）、`manifest.webmanifest`（`name`／`short_name`）全部由「巴士到 by BM」改成「出行通HK by BM」。320px 窄機冇溢出（`by BM` 由 CSS 收埋）。
 

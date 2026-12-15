@@ -15,7 +15,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v165';
+  const BUILD = 'v166';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -629,19 +629,19 @@
   function readGeo() {
     try {
       const g = JSON.parse(localStorage.getItem(GEOP) || 'null');
-      if (g && isFinite(g.lat) && isFinite(g.lon) && Date.now() - (g.t || 0) < 864e5) { geo = { lat: g.lat, lon: g.lon }; geoAt = g.t || 0; }
+      if (g && isFinite(g.lat) && isFinite(g.lon) && Date.now() - (g.t || 0) < 864e5) { geo = { lat: g.lat, lon: g.lon, acc: g.acc || null }; geoAt = g.t || 0; }
     } catch { /* ignore */ }
   }
   /** 設定位置並記住幾時攞：P5 要講「幾分鐘前」，否則用舊座標會計錯步行時間。 */
   function setGeo(g) {
-    geo = { lat: g.lat, lon: g.lon };
+    geo = { lat: g.lat, lon: g.lon, acc: g.acc || null };
     geoAt = Date.now();
     posErr = false;
   }
 
   function saveGeo() {
     if (!geo) return;
-    try { localStorage.setItem(GEOP, JSON.stringify({ lat: geo.lat, lon: geo.lon, t: Date.now() })); } catch { /* ignore */ }
+    try { localStorage.setItem(GEOP, JSON.stringify({ lat: geo.lat, lon: geo.lon, acc: geo.acc || null, t: Date.now() })); } catch { /* ignore */ }
   }
 
   /** One-shot position request; resolves null on refusal/timeout. */
@@ -651,7 +651,7 @@
       let done = false;
       const finish = v => { if (!done) { done = true; resolve(v); } };
       navigator.geolocation.getCurrentPosition(
-        p => finish({ lat: p.coords.latitude, lon: p.coords.longitude }),
+        p => finish({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy || null }),
         () => finish(null),
         Object.assign({ enableHighAccuracy: false, timeout: 6000, maximumAge: 0 }, opts || {})
       );
@@ -680,6 +680,76 @@
     const min = Math.round((Date.now() - geoAt) / 60000);
     const age = min < 1 ? '啱啱定位' : min < 60 ? min + ' 分鐘前' : Math.round(min / 60) + ' 小時前';
     return posErr ? age + ' · 更新失敗' : age;
+  }
+
+  const fmtCoord = pt => pt.lat.toFixed(5) + ', ' + pt.lon.toFixed(5);
+  const mapsUrl = pt => `https://www.google.com/maps/search/?api=1&query=${pt.lat},${pt.lon}`;
+
+  /** 最接近嘅站（巴士＋小巴）—— 香港最有用嘅「位置名」，離線都用得。 */
+  function nearestGroupTo(pt) {
+    let best = null;
+    for (const g of GROUPS) {
+      if (!g.lat) continue;
+      const d = dist(pt, { lat: g.lat, lon: g.lon });
+      if (!best || d < best.m) best = { g, m: d };
+    }
+    return best;
+  }
+
+  /* 區名：BigDataCloud reverse-geocode（免費、無 key、CORS 開放）。
+     官方 Nominatim 唔發 CORS header，瀏覽器用唔到。每 ~110 米一格，快取 30 日。 */
+  const RGEO = 'buseta.rgeo.v2';
+  let rgeoMem = null;
+  function rgeoLoad() {
+    if (rgeoMem) return rgeoMem;
+    try { rgeoMem = JSON.parse(localStorage.getItem(RGEO) || '{}') || {}; } catch { rgeoMem = {}; }
+    return rgeoMem;
+  }
+  async function areaName(pt) {
+    if (!pt) return '';
+    const cell = pt.lat.toFixed(3) + ',' + pt.lon.toFixed(3);
+    const cache = rgeoLoad();
+    if (cache[cell] && Date.now() - cache[cell].t < 30 * 864e5) return cache[cell].n;
+    try {
+      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${pt.lat.toFixed(5)}&longitude=${pt.lon.toFixed(5)}&localityLanguage=zh`, { cache: 'no-store' });
+      if (!r.ok) return '';
+      const d = await r.json();
+      /* 行政區堆疊尾段係 [區域?, 區]；直接取尾兩個會變「深水埗區 · 深水埗」。
+         所以分開認：區域（九龍／新界／港島）＋ 最尾一個區名。 */
+      const adm = (((d.localityInfo || {}).administrative) || []).map(a => a && a.name).filter(Boolean);
+      let region = '', district = '';
+      for (const raw of adm) {
+        const n = (raw === '香港岛' || raw === '香港島') ? '港島' : raw;
+        if (n === '港島' || n === '九龍' || n === '新界') region = n;
+        else if (!/^(中华人民共和国|中國|中国|香港)$/.test(n)) district = n;
+      }
+      const parts = [district, region === district ? '' : region].filter(Boolean);
+      const n = parts.join(' · ') || d.locality || '';
+      if (n) {
+        cache[cell] = { n, t: Date.now() };
+        try { localStorage.setItem(RGEO, JSON.stringify(cache)); } catch { /* quota */ }
+      }
+      return n;
+    } catch { return ''; }
+  }
+
+  /** 「目前定位：近 白田邨昌田樓（35 米）」——P5 起點卡同旅程卡共用。 */
+  function originText() {
+    if (simOrigin) return '模擬位置：' + simOrigin.name;
+    if (!geo) return '目前定位：未定位';
+    const n = nearestGroupTo(geo);
+    return '目前定位：' + (n ? '近 ' + n.g.name + '（' + fmtDist(n.m) + '）' : fmtCoord(geo));
+  }
+
+  /** 起點卡第二行：區名（後補）· 座標 · 準確度 · 幾時定位 · 地圖 */
+  function geoMetaHtml() {
+    if (!geo) return '未定位 —— 開定位或用上方搜尋。';
+    /* 用 flex 逐段排：窄機換行時分隔符唔會孤零零掛喺行頭（中文會逐字斷）。 */
+    const bits = ['<span id="geoarea">…</span>', `<span>${esc(fmtCoord(geo))}</span>`];
+    if (geo.acc) bits.push(`<span>±${Math.round(geo.acc)} 米</span>`);
+    bits.push(`<span>${esc(geoTag())}</span>`);
+    bits.push(`<a href="${mapsUrl(geo)}" target="_blank" rel="noopener">喺地圖睇</a>`);
+    return `<span class="geoline">${bits.join('')}</span>`;
   }
 
   /** Google Maps universal link for a stop group (centroid of its platforms). */
@@ -2024,7 +2094,7 @@
           data-route-a="" data-route-b="" data-fare-a="" data-fare-b="">
           <div class="jhead"><span class="jbig">…<em>分鐘</em></span><span class="jarrive"></span><span class="chips"></span>
           ${bad ? '<span class="offtag">而家冇班次</span>' : ''}</div>
-          <div class="jaddr">起點：${esc(originLabel || (geo ? "我而家位置" : "未定位"))}　→　目的地：${esc(destPt.name || "")}</div><div class="jsteps"></div></button>`;
+          <div class="jaddr">${esc(originLabel || originText())}　→　目的地：${esc(destPt.name || "/")}</div><div class="jsteps"></div></button>`;
       }
       const rk = x.kind === 'direct' ? j.r.k : j.b.r.k;
       const st = x.kind === 'direct' ? j.r.p[j.a] : j.b.r.p[j.b.ai];
@@ -2041,7 +2111,7 @@
           <span class="chips"></span>
           ${bad ? '<span class="offtag">而家冇班次</span>' : ''}
         </div>
-        <div class="jfrom">起點：${esc(originLabel || (geo ? '我而家位置' : '未定位'))}</div>
+        <div class="jfrom">${esc(originLabel || originText())}</div>
         <div class="jsteps"></div>
         <div class="jto">目的地：${esc(destPt.name || '')}</div>
       </button>`;
@@ -2316,11 +2386,13 @@
     };
 
     const paintWalk = async chosen => {
-      const fromName = simOrigin ? simOrigin.name : (geo ? '我而家位置（GPS）' : '未定位');
-      const fromTag = simOrigin ? '模擬位置' : geoTag();
+      const fromName = originText();
+      const fromTag = simOrigin
+        ? `${simOrigin.lat.toFixed(4)}, ${simOrigin.lon.toFixed(4)} · 唔會用你實際位置`
+        : geoMetaHtml();
       out.innerHTML = `<div class="card tripcard">
         <div class="setrow"><div class="grow">
-          <div class="setlabel">起點：${esc(fromName)}</div>
+          <div class="setlabel">${esc(fromName)}</div>
           <div class="meta${simOrigin ? ' simtag' : ''}">${fromTag}</div>
         </div>${simOrigin ? '<button class="pill" id="clearsim">清除</button>' : ''}</div>
         <div class="setrow"><div class="grow">
@@ -2331,11 +2403,18 @@
         <div id="jslot"></div>
         <div class="empty" id="dloading">計算最近嘅站…</div>`;
       document.getElementById('cleardest').onclick = () => { dest = null; writeDest(); renderDest(); };
+      if (!simOrigin && geo) {
+        areaName(geo).then(n => {
+          const el = document.getElementById('geoarea');
+          if (!el) return;
+          if (n) el.textContent = n; else el.remove();
+        });
+      }
       const cs = document.getElementById('clearsim');
       if (cs) cs.onclick = () => { simOrigin = null; writeSimOrigin(); renderDest(); };
 
       // nearest to the DESTINATION, not to me
-      renderJourneys(document.getElementById('jslot'), chosen, simOrigin, simOrigin ? simOrigin.name : '');
+      renderJourneys(document.getElementById('jslot'), chosen, simOrigin, originText());
 
       const cands = GROUPS.map(g => {
         let d = Infinity;

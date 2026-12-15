@@ -157,6 +157,10 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .arrow{flex:0 0 auto; width:22px; text-align:center; color:var(--ink2); font-size:15px}
 .setrow{display:flex; align-items:center; gap:12px; padding:14px}
 .setlabel{font-size:14.5px; font-weight:600}
+/* 定位資料逐段換行：中文會逐字斷行，「喺地圖睇」會孤一個字；用 flex 令每段完整。 */
+.geoline{display:inline-flex; flex-wrap:wrap; align-items:baseline; column-gap:6px}
+.geoline > *{white-space:nowrap}
+.geoline > *:not(:last-child)::after{content:'·'; margin-left:6px; opacity:.55}
 .setfoot{border-top:1px solid var(--line); padding:10px 14px}
 .setfoot .pill{padding:6px 12px; font-size:13px}
 .switch{
