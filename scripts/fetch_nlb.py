@@ -61,7 +61,7 @@ def main():
         routes_raw = routes_raw[:limit]
 
     stops_out, routes_out = [], []
-    seen_stop_ids = set()
+    stop_idx = {}                                   # stopId → index in stops_out（NLB stopId 跨線共用）
     for n, r in enumerate(routes_raw, 1):
         rid = r["routeId"]
         try:
@@ -77,10 +77,13 @@ def main():
             except ValueError:
                 lat = lon = 0.0
             sid = int(s["stopId"])
-            if sid not in seen_stop_ids:            # stopIds are per-route but keep the guard
-                seen_stop_ids.add(sid)
+            # stopId 係跨線共用（route 1 同 route 9 嘅「梅窩碼頭」都係 id 1），
+            # 重複出現時一定要指返原本個 index，唔可以 append(len-1) —— 之前就係咁
+            # 令 4 號線全部站變咗上一個 append 嘅站名。
+            if sid not in stop_idx:
+                stop_idx[sid] = len(stops_out)
                 stops_out.append([sid, s.get("stopName_c") or "", s.get("stopName_e") or "", lat, lon])
-            p.append(len(stops_out) - 1)
+            p.append(stop_idx[sid])
         if len(p) < 2:
             continue
         o, d = split_name(r.get("routeName_c") or "")

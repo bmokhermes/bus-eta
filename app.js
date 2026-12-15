@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v170';
+  const BUILD = 'v171';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3475,10 +3475,12 @@
         const g = STOP_GROUP[r.p[nearIdx]];
         const dm = stopDistM(r.p[nearIdx]);
         if (!g) return '';
-        return `<button class="nearjump" id="nearjump" data-jump="${nearIdx}" aria-label="跳去最近嘅站">
-          <span class="mkrole">最近</span>
+        const wm = dm != null ? walkEst(dm) : null;
+        return `<button class="nearjump" id="nearjump" data-jump="${nearIdx}" aria-label="跳去最近嘅站（第 ${nearIdx + 1} 站）">
+          <span class="jn">${nearIdx + 1}</span>
+          <span class="jtag">最近嘅站</span>
           <span class="bname">${esc(g.name)}</span>
-          <span class="bnum">${dm != null ? `<span class="bmet">${fmtDist(dm)}</span><span class="bsep"> · </span>` : ''}<span data-dur="${nearIdx}"></span></span>
+          <span class="jnum">${dm != null ? `<span class="jm">${fmtDist(dm)}</span>` : ''}${wm ? `<span class="js"> · </span><span class="jw">步行約 ${wm} 分鐘</span>` : ''}</span>
           <span class="jarrow">›</span>
         </button>`;
       })() : ''}

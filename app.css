@@ -151,17 +151,21 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 /* P4 路線頁：站列矮啲（原本每行 ~44px，一屏只見 7–8 個站） */
 .statichit .linkish{padding:7px 0; font-size:14.5px}
 /* 最近站捷徑：路線資料卡下面，按一下跳去該行 */
+/* 白底 + accent 邊框，同「收藏／目前站」嘅 accent-soft 底色分開 */
 .nearjump{
   display:flex; align-items:center; gap:8px; width:100%;
-  margin:0 0 10px; padding:10px 12px;
-  background:var(--accent-soft); color:var(--accent-ink);
-  border:1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  border-radius:12px; font-size:14px; text-align:left; cursor:pointer;
+  margin:0 0 10px; padding:9px 11px;
+  background:var(--card); color:var(--ink);
+  border:1.5px solid var(--accent); border-radius:12px; box-shadow:var(--shadow);
+  font-size:14px; text-align:left; cursor:pointer;
 }
-.nearjump .mkrole{flex:0 0 auto; font-size:11px; font-weight:700; padding:2px 6px; border-radius:6px; background:var(--accent); color:#fff}
+.nearjump:active{transform:scale(.995)}
+.nearjump .jn{flex:0 0 auto; min-width:17px; text-align:right; font-size:12.5px; font-weight:700; color:var(--ink2); font-variant-numeric:tabular-nums}
+.nearjump .jtag{flex:0 0 auto; font-size:11px; font-weight:700; padding:2px 7px; border-radius:6px; background:var(--accent-ink); color:var(--card); white-space:nowrap}
 .nearjump .bname{flex:1; min-width:0; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.nearjump .bnum{flex:0 0 auto; font-size:12.5px; color:var(--ink2); font-variant-numeric:tabular-nums}
-.nearjump .jarrow{flex:0 0 auto; font-size:17px; line-height:1; opacity:.6}
+/* 唔用 .bnum：窄機有 .bnum .bmet{display:none} 規則會食走距離 */
+.nearjump .jnum{flex:0 1 auto; font-size:12px; color:var(--ink2); font-variant-numeric:tabular-nums; white-space:nowrap}
+.nearjump .jarrow{flex:0 0 auto; font-size:17px; line-height:1; color:var(--accent-ink); opacity:.7}
 /* 跳轉後嘅短暫高亮（用固定樣式，唔用 animation：部分 WebView 會唔播） */
 .statichit.flash{background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent)}
 .linkish{flex:1; min-width:0; background:none; border:0; text-align:left; color:var(--ink); font-size:15px; padding:12px 0; cursor:pointer}
