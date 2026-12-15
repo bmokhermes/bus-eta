@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v172';
+  const BUILD = 'v173';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3507,13 +3507,16 @@
         const dm = stopDistM(r.p[nearIdx]);
         if (!g) return '';
         const wm = dm != null ? walkEst(dm) : null;
-        return `<button class="nearjump" id="nearjump" data-jump="${nearIdx}" aria-label="跳去最近嘅站（第 ${nearIdx + 1} 站）">
-          <span class="jn">${nearIdx + 1}</span>
-          <span class="jtag">最近嘅站</span>
-          <span class="bname">${esc(g.name)}</span>
-          <span class="jnum">${dm != null ? `<span class="jm">${fmtDist(dm)}</span>` : ''}${wm ? `<span class="js"> · </span><span class="jw">步行約 ${wm} 分鐘</span>` : ''}</span>
-          <span class="jarrow">›</span>
-        </button>`;
+        const on = isTripSaved(g.key, r.r, r.b);
+        const sch = Sched.label(schedOf(r), Sched.dayType());
+        return `<div class="njcard">
+          <button class="njbody" id="nearjump" data-jump="${nearIdx}" aria-label="跳去最近嘅站（第 ${nearIdx + 1} 站）">
+            <span class="jrow1"><span class="jtag">最近嘅站</span></span>
+            <span class="jrow2"><b>#${nearIdx + 1}</b><span class="jname">${esc(g.name)}</span>${sch ? `<span class="jsched">${esc(sch.replace(' · 約 ', ' · '))}</span>` : ''}</span>
+            <span class="jrow3">${dm != null ? fmtDist(dm) : ''}${wm ? `${dm != null ? '。' : ''}步行約 ${wm} 分鐘` : ''}</span>
+          </button>
+          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="${on ? '移除班次收藏' : '收藏班次'}">★</button>
+        </div>`;
       })() : ''}
       <div class="group">${r.p.map((i, n) => {
         const g = STOP_GROUP[i];
@@ -3863,7 +3866,9 @@
       const [r, d] = pin.dataset.trip.split('|');
       const gk = pin.dataset.gk, g = GROUP_BY_KEY.get(gk);
       toggleTrip(gk, r, d, pin.dataset.dest || '', g ? routeKeyFor(g, r, d) : '');
-      pin.classList.toggle('on', isTripSaved(pin.dataset.gk, r, d));
+      const on = isTripSaved(pin.dataset.gk, r, d);
+      pin.classList.toggle('on', on);
+      pin.setAttribute('aria-label', on ? '移除班次收藏' : '收藏班次');
       return;
     }
 
