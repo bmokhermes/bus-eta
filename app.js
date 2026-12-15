@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v175';
+  const BUILD = 'v176';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3532,6 +3532,17 @@
         </div>`;
       }).join('')}</div>`;
     document.getElementById('back').onclick = () => history.back();
+    /* 長標題（例如「屯門市中心 → 九龍城碼頭」）唔好斷行：逐級縮字直到一行放得落 */
+    (() => {
+      const h2 = $view.querySelector('.rtcard h2');
+      if (!h2) return;
+      let fs = 25.5;
+      h2.style.fontSize = fs + 'px';
+      while (fs > 15 && h2.scrollWidth > h2.clientWidth + 1) {
+        fs -= 0.5;
+        h2.style.fontSize = fs + 'px';
+      }
+    })();
     const mark = $view.querySelector('.hit.here');
     if (mark) mark.scrollIntoView({ block: 'center' });
     const jump = document.getElementById('nearjump');
@@ -3677,7 +3688,9 @@
   async function fillDurations(r, here, token) {
     const key = r.k;
     const totalEl = document.getElementById('total');
-    const hIdx = here ? r.p.findIndex(i => STOP_GROUP[i].key === here) : -1;
+    /* ?s=<站> 可能嚟自書籤（你唔一定企喺嗰個站）；只有真係 150 米內才當「由呢站」 */
+    const hRaw = here ? r.p.findIndex(i => STOP_GROUP[i].key === here) : -1;
+    const hIdx = (hRaw >= 0 && geo) ? (() => { const d = stopDistM(r.p[hRaw]); return d != null && d <= 150 ? hRaw : -1; })() : -1;
     const paint = mins => {
       if (token != null && token !== seq) return;      // page changed while the ESTAs were loading
       $view.querySelectorAll('[data-dur]').forEach(el => {

@@ -169,15 +169,16 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .jetas{flex:0 0 auto; display:flex; gap:6px; align-items:baseline; margin-left:auto; white-space:nowrap}
 .meta.sched{margin-top:2px; font-variant-numeric:tabular-nums}
 /* P4 路線主卡：標題放大 1.5×，細資料同路線號左邊內文對齊 */
-.rtcard h2{font-size:25.5px; line-height:1.15}
+.rtcard h2{font-size:25.5px; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .rtcard .card-h h2 .badge{font-size:22px; min-width:66px; padding:5px 10px; margin-right:10px}
 .rtcard .meta{font-size:13px}
 .rmeta{padding-left:11px}
 .rtcard h2 .stag{margin-left:8px; vertical-align:middle}
 .jrow3{margin-top:3px; font-size:12px; color:var(--ink2); font-variant-numeric:tabular-nums}
 .njcard .pin{align-self:center; width:auto; min-width:24px; padding:0 14px; text-align:center}
-/* 跳轉後嘅短暫高亮（用固定樣式，唔用 animation：部分 WebView 會唔播） */
-.statichit.flash{background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent)}
+/* 跳轉後嘅短暫提示：用紅色字＋左邊紅線，避免同「已收藏／目前站」嘅 accent 底色混淆 */
+.statichit.flash{box-shadow:inset 3px 0 0 #d64545}
+.statichit.flash .n, .statichit.flash .n *{color:#d64545 !important}
 .linkish{flex:1; min-width:0; background:none; border:0; text-align:left; color:var(--ink); font-size:15px; padding:12px 0; cursor:pointer}
 .triplink{cursor:pointer}
 .ghead{display:flex; align-items:center; gap:10px; padding:13px 8px 5px; border-top:1px solid var(--line)}
