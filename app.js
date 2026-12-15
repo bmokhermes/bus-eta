@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v177';
+  const BUILD = 'v178';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3482,6 +3482,8 @@
   }
 
   /* ---------- route page ---------- */
+  let routeKeepTop = false;          // 切換方向時：保持喺頂部，唔好自動捲去 ?s= 嗰個站
+
   function renderRoute(key, here) {
     const my = seq;                       // stale-response guard: only paint the route still on screen
     const r = ROUTE_BY_KEY.get(key);
@@ -3500,7 +3502,7 @@
         const opp = [...ROUTE_BY_KEY.values()].find(x => x.k !== r.k && x.co === r.co && x.r === r.r && x.b !== r.b)
           || [...ROUTE_BY_KEY.values()].find(x => x.k !== r.k && x.co === r.co && x.r === r.r && x.d && x.d !== r.d);
         if (!opp || labels(r).o === labels(r).d) return '';
-        return `<button class="dirswap" data-dirswap="${esc(opp.k)}" aria-label="切換至反方向（往${esc(labels(opp).d)}）">⇄ 往${esc(labels(opp).d)}</button>`;
+        return `<button class="dirswap" data-dirswap="${esc(opp.k)}" aria-label="切換至反方向（往${esc(labels(opp).d)}）">⇄ 轉方向</button>`;
       })()}</div>
       <div class="card rtcard">
         <div class="card-h"><div class="grow">
@@ -3558,11 +3560,13 @@
     })();
     const swap = $view.querySelector('[data-dirswap]');
     if (swap) swap.onclick = () => {
+      routeKeepTop = true;
       const keep = new URLSearchParams((location.hash.split('?')[1]) || '').get('s');
       location.hash = '#/route/' + encodeURIComponent(swap.dataset.dirswap) + (keep ? '?s=' + encodeURIComponent(keep) : '');
     };
     const mark = $view.querySelector('.hit.here');
-    if (mark) mark.scrollIntoView({ block: 'center' });
+    if (routeKeepTop) { routeKeepTop = false; window.scrollTo(0, 0); }
+    else if (mark) mark.scrollIntoView({ block: 'center' });
     const jump = document.getElementById('nearjump');
     if (jump) jump.onclick = () => {
       const row = $view.querySelector(`.statichit[data-row="${jump.dataset.jump}"]`);
