@@ -21,7 +21,7 @@ preview/              手機尺寸截圖
 ## 本地預覽
 
 ```bash
-cd /opt/data/projects/bus-eta
+cd /opt/data/profiles/webdev-bot/projects/bus-eta
 python3 -m http.server 8731
 # 開 http://127.0.0.1:8731/
 ```
