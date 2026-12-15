@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Build data/nlb.json from the NLB (新大嶼山巴士) open-data API.
+
+Source (CORS-enabled, no key):
+  https://rt.data.gov.hk/v2/transport/nlb/route.php?action=list
+  https://rt.data.gov.hk/v2/transport/nlb/stop.php?action=list&routeId=<id>
+
+Each routeId is one direction (1 = 梅窩碼頭 > 大澳, 2 = 大澳 > 梅窩碼頭), and a
+physical stop gets a different stopId per route, exactly like KMB's stop-eta
+model — so we keep one STOPS entry per (route, stopId) and let the app's
+buildGroups() collapse same-name stops within 150 m.
+
+Output:
+  {"v":1,"upd":"2026-12-15","stops":[[stopId,name_tc,name_en,lat,lon]],
+   "routes":[{"k":"N:1","id":1,"r":"1","o":"梅窩碼頭","d":"大澳","p":[0,1,...]}]}
+
+Usage: python3 scripts/fetch_nlb.py [--limit N]
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+
+BASE = "https://rt.data.gov.hk/v2/transport/nlb"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "data", "nlb.json")
+UA = {"User-Agent": "bus-eta-build/1.0"}
+
+
+def get(url, tries=3):
+    for n in range(tries):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=40) as r:
+                return json.loads(r.read().decode("utf-8-sig"))
+        except Exception as e:                      # transient 5xx / timeout
+            if n == tries - 1:
+                raise
+            print(f"    retry {n + 1}: {e}")
+            time.sleep(1.5 * (n + 1))
+
+
+def split_name(name):
+    """"梅窩碼頭 > 大澳" → ("梅窩碼頭", "大澳")."""
+    parts = re.split(r"\s*[>＞]\s*", (name or "").strip(), maxsplit=1)
+    if len(parts) == 2:
+        return parts[0].strip(), parts[1].strip()
+    return (parts[0].strip(), "") if parts else ("", "")
+
+
+def main():
+    limit = None
+    if "--limit" in sys.argv:
+        limit = int(sys.argv[sys.argv.index("--limit") + 1])
+
+    routes_raw = get(f"{BASE}/route.php?action=list").get("routes", [])
+    routes_raw.sort(key=lambda r: (str(r.get("routeNo", "")), r.get("routeId", 0)))
+    if limit:
+        routes_raw = routes_raw[:limit]
+
+    stops_out, routes_out = [], []
+    seen_stop_ids = set()
+    for n, r in enumerate(routes_raw, 1):
+        rid = r["routeId"]
+        try:
+            data = get(f"{BASE}/stop.php?action=list&routeId={rid}").get("stops", [])
+        except Exception as e:
+            print(f"  !! route {rid} stops failed: {e}")
+            continue
+        p = []
+        for s in data:
+            try:
+                lat = float(s.get("latitude") or 0)
+                lon = float(s.get("longitude") or 0)
+            except ValueError:
+                lat = lon = 0.0
+            sid = int(s["stopId"])
+            if sid not in seen_stop_ids:            # stopIds are per-route but keep the guard
+                seen_stop_ids.add(sid)
+                stops_out.append([sid, s.get("stopName_c") or "", s.get("stopName_e") or "", lat, lon])
+            p.append(len(stops_out) - 1)
+        if len(p) < 2:
+            continue
+        o, d = split_name(r.get("routeName_c") or "")
+        routes_out.append({
+            "k": f"N:{rid}", "id": rid, "r": str(r.get("routeNo") or ""),
+            "o": o, "d": d, "p": p,
+            "nt": 1 if int(r.get("overnightRoute") or 0) else 0,
+            "sp": 1 if int(r.get("specialRoute") or 0) else 0,
+        })
+        if n % 10 == 0:
+            print(f"  {n}/{len(routes_raw)} routes…")
+        time.sleep(0.15)                            # be polite to the gov API
+
+    payload = {
+        "v": 1,
+        "src": "NLB 新大嶼山巴士 (rt.data.gov.hk v2)",
+        "upd": time.strftime("%Y-%m-%d"),
+        "stops": stops_out,
+        "routes": routes_out,
+    }
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "wb") as f:
+        f.write(raw)
+    noc = sum(1 for s in stops_out if not s[3] or not s[4])
+    print(f"wrote {OUT}  {len(raw):,} bytes  {len(routes_out)} routes / {len(stops_out)} stops"
+          f"  ({noc} without coords, gz {len(__import__('gzip').compress(raw)):,})")
+
+
+if __name__ == "__main__":
+    main()

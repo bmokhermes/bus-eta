@@ -8,14 +8,16 @@
     /* 綠色專線小巴（TD data.etagmb.gov.hk）：一個站嘅所有小巴線／一條線指定站 */
     gmbStop: id => `https://data.etagmb.gov.hk/eta/stop/${encodeURIComponent(id)}`,
     gmbRouteStop: (rid, seq, sseq) => `https://data.etagmb.gov.hk/eta/route-stop/${rid}/${seq}/${sseq}`,
+    /* 嶼巴（新大嶼山巴士）：一條線一個方向一個 routeId，要指定站 */
+    nlbEta: (rid, sid) => `https://rt.data.gov.hk/v2/transport/nlb/stop.php?action=estimatedArrivals&routeId=${encodeURIComponent(rid)}&stopId=${encodeURIComponent(sid)}&language=tc`,
   };
-  const CO = { K: '九巴', C: '城巴', G: '小巴' };
-  const COC = { K: 'kmb', C: 'ctb', G: 'gmb' };
+  const CO = { K: '九巴', C: '城巴', G: '小巴', N: '嶼巴' };
+  const COC = { K: 'kmb', C: 'ctb', G: 'gmb', N: 'nlb' };
   const SAVED_KEY = 'buseta.saved.v2';
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v168';
+  const BUILD = 'v169';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -127,6 +129,37 @@
       ROUTE_BY_KEY.set(route.k, route);
       for (const i of p) STOP_ROUTES[i].push(route.k);
       GMB_BY_ID.set(r.id + '|' + String(r.s || '1'), route.k);
+    }
+  }
+
+  let _nlbDone = false;
+  async function loadNlb() {
+    if (_nlbDone) return false;
+    _nlbDone = true;
+    try { await mergeNlb(); return true; } catch (e) { console.warn('nlb skipped', e); return false; }
+  }
+
+  /** 嶼巴併入同一套 STOPS／ROUTES（co='N'）。每條 routeId 係單一方向，所以 b 固定 'O'。 */
+  async function mergeNlb() {
+    const res = await fetch('./data/nlb.json');
+    if (!res.ok) return;
+    const db = await res.json();
+    const base = STOPS.length;
+    for (const s of (db.stops || [])) {
+      STOPS.push(['N', String(s[0]), s[1] || s[2] || '', s[2] || '', s[3], s[4]]);
+      STOP_ROUTES.push([]);
+    }
+    for (const r of (db.routes || [])) {
+      const p = (r.p || []).map(i => base + i).filter(i => i >= base && i < STOPS.length);
+      if (p.length < 2) continue;
+      const route = {
+        k: r.k, co: 'N', r: r.r, b: 'O', s: '1', id: r.id,
+        reg: '', o: r.o || '', d: r.d || '', oe: '', de: '', desc: '', hw: [], p,
+      };
+      if (ROUTE_BY_KEY.has(route.k)) continue;
+      ROUTES.push(route);
+      ROUTE_BY_KEY.set(route.k, route);
+      for (const i of p) STOP_ROUTES[i].push(route.k);
     }
   }
 
@@ -341,6 +374,21 @@
             if (!R) continue;
             for (const t of (e.eta || [])) add(R.r, R.b, '', R.d, t.timestamp, t.remarks_tc, 'g' + i, i);
           }
+        } else if (STOPS[i][0] === 'N') {
+          const keys = STOP_ROUTES[i].filter(k => k.startsWith('N:'));
+          const res = await Promise.all(keys.map(async k => {
+            const R = ROUTE_BY_KEY.get(k);
+            if (!R) return null;
+            try { return await getJson(API.nlbEta(R.id, id)); } catch { return null; }
+          }));
+          res.forEach((j, n) => {
+            const R = ROUTE_BY_KEY.get(keys[n]);
+            if (!R || !j) return;
+            for (const t of Nlb.norm(j)) {
+              if (t.departed) continue;
+              add(R.r, R.b, '', R.d, t.eta, t.variant, 'n' + i, i);
+            }
+          });
         } else {
           const keys = STOP_ROUTES[i].filter(k => k.startsWith('C:'));
           const res = await Promise.all(keys.map(async k => {
@@ -3478,6 +3526,21 @@
       res.forEach((j, n) => {
         out[n] = ((j && j.data && j.data.eta) || []).filter(t => t.timestamp).map(t => Date.parse(t.timestamp));
       });
+    } else if (r.co === 'N') {
+      /* 嶼巴冇「整條線」ETA，要逐個站問；限 24 個站、同時 6 條請求，唔好打爆政府 API */
+      const cap = Math.min(idxs.length, 24);
+      let next = 0;
+      const work = async () => {
+        while (next < cap) {
+          const n = next++;
+          const i = idxs[n];
+          try {
+            const j = await getJson(API.nlbEta(r.id, STOPS[i][1]));
+            out[n] = Nlb.norm(j).filter(t => !t.departed).map(t => Date.parse(t.eta));
+          } catch { /* 單一站失敗唔好影響其他 */ }
+        }
+      };
+      await Promise.all([work(), work(), work(), work(), work(), work()]);
     } else {
       const res = await Promise.all(idxs.map(async i => {
         try { return await getJson(API.ctbEta(STOPS[i][1], r.r)); } catch { return null; }
@@ -3919,8 +3982,8 @@
       autotick();
       /* 綠色專線小巴（data/gmb.json，~1 MB）唔阻塞首屏：畫完先背景抓，併入同一套
          STOPS／ROUTES，再重建分組同重畫。失敗就當冇小巴，唔影響巴士。 */
-      loadGmb().then(ok => {
-        if (!ok) return;
+      Promise.all([loadGmb(), loadNlb()]).then(() => {
+        if (!STOPS.some(s => s[0] === 'G') && !STOPS.some(s => s[0] === 'N')) return;
         buildGroups();
         STOP_NAMES = STOPS.map(s => ((s[2] || '') + ' ' + (s[3] || '')).toLowerCase());
         STOP_PTS = STOPS.map(s => [s[4], s[5]]);
