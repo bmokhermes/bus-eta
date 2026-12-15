@@ -94,6 +94,20 @@ def main():
             print(f"  {n}/{len(routes_raw)} routes…")
         time.sleep(0.15)                            # be polite to the gov API
 
+    # 每個 routeId 只係一個方向，但同一個路線號有兩邊（1 = 梅窩→大澳、2 = 大澳→梅窩）。
+    # app 用 (co, 路線號, b) 去重，所以一定要分返 'O'／'I'，否則搜尋只會見到一邊。
+    by_num = {}
+    for r in routes_out:
+        by_num.setdefault(r["r"], []).append(r)
+    for num, group in by_num.items():
+        canon = min(group, key=lambda x: x["id"])
+        o0, d0 = canon["o"], canon["d"]
+        for r in group:
+            # 用「括號外嘅地名」比對：8 號（梅窩(貝澳開)→東涌）都算東涌→梅窩方向
+            strip = lambda x: re.sub(r"\s*\(.*?\)\s*", "", x or "").strip()
+            reverse = o0 != d0 and (strip(r["d"]) == strip(o0) or strip(r["o"]) == strip(d0))
+            r["b"] = "I" if reverse else "O"
+
     payload = {
         "v": 1,
         "src": "NLB 新大嶼山巴士 (rt.data.gov.hk v2)",

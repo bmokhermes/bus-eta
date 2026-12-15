@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v169';
+  const BUILD = 'v170';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -153,7 +153,7 @@
       const p = (r.p || []).map(i => base + i).filter(i => i >= base && i < STOPS.length);
       if (p.length < 2) continue;
       const route = {
-        k: r.k, co: 'N', r: r.r, b: 'O', s: '1', id: r.id,
+        k: r.k, co: 'N', r: r.r, b: r.b === 'I' ? 'I' : 'O', s: '1', id: r.id,
         reg: '', o: r.o || '', d: r.d || '', oe: '', de: '', desc: '', hw: [], p,
       };
       if (ROUTE_BY_KEY.has(route.k)) continue;
@@ -3471,10 +3471,21 @@
         </div>
         <button class="star ${isRouteSaved(r.k) ? 'on' : ''}" data-rstar="${esc(r.k)}" aria-label="${isRouteSaved(r.k) ? '移除路線' : '收藏路線'}">★</button></div>
       </div>
+      ${nearIdx >= 0 ? (() => {
+        const g = STOP_GROUP[r.p[nearIdx]];
+        const dm = stopDistM(r.p[nearIdx]);
+        if (!g) return '';
+        return `<button class="nearjump" id="nearjump" data-jump="${nearIdx}" aria-label="跳去最近嘅站">
+          <span class="mkrole">最近</span>
+          <span class="bname">${esc(g.name)}</span>
+          <span class="bnum">${dm != null ? `<span class="bmet">${fmtDist(dm)}</span><span class="bsep"> · </span>` : ''}<span data-dur="${nearIdx}"></span></span>
+          <span class="jarrow">›</span>
+        </button>`;
+      })() : ''}
       <div class="group">${r.p.map((i, n) => {
         const g = STOP_GROUP[i];
         const on = isTripSaved(g.key, r.r, r.b);
-        return `<div class="hit statichit${here && g.key === here ? ' here' : ''}">
+        return `<div class="hit statichit${here && g.key === here ? ' here' : ''}" data-row="${n}">
           <span class="co num">${n + 1}</span>
           <button class="t linkish" data-g="${esc(g.key)}"><div class="n">${esc(g.name)}${n === nearIdx ? ' <span class="nearest">最近</span>' : ''}${(() => { const dm = stopDistM(i); return dm != null ? ` <span class="dist">${fmtDist(dm)}</span>` : ''; })()}</div></button>
           <span class="fare" data-fare-i="${n}"></span>
@@ -3485,6 +3496,19 @@
     document.getElementById('back').onclick = () => history.back();
     const mark = $view.querySelector('.hit.here');
     if (mark) mark.scrollIntoView({ block: 'center' });
+    const jump = document.getElementById('nearjump');
+    if (jump) jump.onclick = () => {
+      const row = $view.querySelector(`.statichit[data-row="${jump.dataset.jump}"]`);
+      if (!row) return;
+      /* scrollIntoView 喺呢個版面會停喺半路（實測只到 210px），所以自己計目標位置：
+         站行頂 - 160px，留返路線卡同 tabbar 嘅位 */
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const y = row.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - 160;
+      /* behavior:'smooth' 喺部分 WebView／headless 完全冇效（實測唔動），所以即時跳，靠高亮話畀用戶知跳咗去邊 */
+      window.scrollTo({ top: Math.max(0, Math.min(y, max)), behavior: 'auto' });
+      row.classList.add('flash');
+      setTimeout(() => row.classList.remove('flash'), 1800);
+    };
     fillDurations(r, here, my);
     fareFor(r).then(fares => {
       if (!fares || my !== seq) return;
