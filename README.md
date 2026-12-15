@@ -167,6 +167,18 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - **24px pill**：按鈕、卡片；chips 用 pill；輸入框 12px
 - 深色：canvas `#0e0f0c`、card `#191b16`
 
+## 改名「出行通HK」（v165）
+`index.html`（`<title>`、`apple-mobile-web-app-title`、`.wordmark`）、`manifest.webmanifest`（`name`／`short_name`）全部由「巴士到 by BM」改成「出行通HK by BM」。320px 窄機冇溢出（`by BM` 由 CSS 收埋）。
+
+## 兩個 v164 帶落嘅 bug（v165 修好）
+**1. 小巴路線收藏重開就消失**
+`readSaved()` 原本用 `GROUP_BY_KEY.has(x.k)` 過濾，但小巴係首屏之後**背景**併入，開機嗰刻 `GROUP_BY_KEY` 未有 `G` 站 → 收藏被當成失效丟棄；之後任何一次 `writeSaved()`（例如再加一個收藏）就永久寫走。
+修法：`readSaved()` **唔再按 key 存在與否丟棄**（只驗結構），畫嘅時候先跳過未識別嘅；`loadGmb()` 成功併入之後補 `rk` 再 prune 真正失效嘅收藏，然後 `route()` 重畫。
+
+**2. 路線規劃直達全部變 0**
+`planJourneys()` 取「最近 12 個站」做上／落車候選，小巴 4,726 個站好密，12 個位全部被小巴站霸佔 → `board`／`alight` 只有小巴站，而 planner 又唔用小巴 → 直達 0 條。v163 對照：5／1／0／2 條；加咗小巴後變 0／0／0／0。
+修法：候選站 `GROUPS.filter(g => g.lat && g.co !== 'G')`（同 planner 嘅 `usable` 用同一把尺）。修好後 `#/selftest` 回到 **4/4**、直達 5／1／0／2。
+
 ## 綠色專線小巴（GMB ETA）
 
 TD 嘅專線小巴實時到站 API（`https://data.etagmb.gov.hk`），同巴士共用一套 UI。
