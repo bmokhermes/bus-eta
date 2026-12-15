@@ -1,4 +1,4 @@
-/* 巴士到站 — KMB + Citybus real-time ETA PWA */
+/* 出行通HK — KMB + Citybus + GMB real-time ETA PWA */
 (() => {
   'use strict';
 
@@ -15,7 +15,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v164';
+  const BUILD = 'v165';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -251,11 +251,15 @@
         }
       } catch { /* ignore */ }
     }
-    saved = raw.filter(x => x && ((x.t === 'stop' && GROUP_BY_KEY.has(x.k)) ||
-      (x.t === 'route' && ROUTE_BY_KEY.has(x.k)) ||
-      (x.t === 'trip' && GROUP_BY_KEY.has(x.k) && x.r)));
+    /* 唔可以喺呢度按「key 存唔存在」丟棄：小巴（GMB）係首屏畫完先背景併入，
+       開機時 GROUP_BY_KEY 未有 G 站，一丟就等於小巴收藏永遠消失（連 localStorage 都無咗）。
+       所以全部保留，畫嘅時候先跳過未識別嘅，等合併完再 prune。 */
+    saved = raw.filter(x => x && x.k && (x.t === 'stop' || x.t === 'route' || x.t === 'trip') && (x.t !== 'trip' || x.r));
     for (const t of saved) {
-      if (t.t === 'trip' && !t.rk) t.rk = routeKeyFor(GROUP_BY_KEY.get(t.k), t.r, t.d);
+      if (t.t === 'trip' && !t.rk) {
+        const g = GROUP_BY_KEY.get(t.k);
+        if (g) t.rk = routeKeyFor(g, t.r, t.d) || '';
+      }
     }
   }
   const writeSaved = () => localStorage.setItem(SAVED_KEY, JSON.stringify(saved));
@@ -859,8 +863,8 @@
     if (!SCHED) loadSched().then(() => {
       if ((location.hash || '#/saved') === '#/saved') renderSaved();   // repaint once with 班次
     });
-    const myTrips = trips();
-    const myStops = saved.filter(x => x.t === 'stop');
+    const myTrips = trips().filter(t => GROUP_BY_KEY.has(t.k));   // 未併入嘅（例如小巴）暫時唔畫
+    const myStops = saved.filter(x => x.t === 'stop' && GROUP_BY_KEY.has(x.k));
     const myRoutes = saved.filter(x => x.t === 'route').map(x => ROUTE_BY_KEY.get(x.k)).filter(Boolean);
     if (!myTrips.length && !myStops.length && !myRoutes.length) {
       $view.innerHTML = `<div class="card"><div class="empty">
@@ -1484,9 +1488,12 @@
 
     // 12 stops each end: in dense areas the 8 nearest are often one street's platforms,
     // which hides the stop a direct route actually serves
-    const nearMe = GROUPS.filter(g => g.lat).map(g => [dist(origin, { lat: g.lat, lon: g.lon }), g])
+    /* 只計巴士站（co !== 'G'）：小巴 4,700 幾個站好密，會霸佔「最近 12 個」嘅位，
+       令 board/alight 全部係小巴站 → 直達路線全部搵唔到（實測 5→0 條）。planner 暫時
+       唔用小巴，所以候選站都要用同一把尺。 */
+    const nearMe = GROUPS.filter(g => g.lat && g.co !== 'G').map(g => [dist(origin, { lat: g.lat, lon: g.lon }), g])
       .sort((a, b) => a[0] - b[0]).slice(0, 12);
-    const nearDest = GROUPS.filter(g => g.lat).map(g => [dist(destPt, { lat: g.lat, lon: g.lon }), g])
+    const nearDest = GROUPS.filter(g => g.lat && g.co !== 'G').map(g => [dist(destPt, { lat: g.lat, lon: g.lon }), g])
       .sort((a, b) => a[0] - b[0]).slice(0, 12);
 
     // walking routes are the slow part; cap the whole batch and fall back to a straight-line detour
@@ -3794,6 +3801,18 @@
         buildGroups();
         STOP_NAMES = STOPS.map(s => ((s[2] || '') + ' ' + (s[3] || '')).toLowerCase());
         STOP_PTS = STOPS.map(s => [s[4], s[5]]);
+        /* 小巴併入後：補返收藏班次嘅 rk，然後先清走真正失效嘅收藏（例如路線已取消）*/
+        let dirty = false;
+        for (const t of saved) {
+          if (t.t === 'trip' && !t.rk) {
+            const g = GROUP_BY_KEY.get(t.k);
+            if (g) { t.rk = routeKeyFor(g, t.r, t.d) || ''; dirty = true; }
+          }
+        }
+        const before = saved.length;
+        saved = saved.filter(x => (x.t === 'route' ? ROUTE_BY_KEY.has(x.k) : GROUP_BY_KEY.has(x.k)));
+        if (saved.length !== before) dirty = true;
+        if (dirty) writeSaved();
         route();
         refreshAll().catch(() => {});
       });

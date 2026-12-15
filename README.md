@@ -1,6 +1,6 @@
-# 巴士到 by BM · Bus ETA PWA
+# 出行通HK by BM · Bus ETA PWA
 
-香港巴士實時到站時間，九巴（KMB）+ 城巴（Citybus）。純靜態 PWA，無 build step、無後端、無 key。
+香港巴士＋專線小巴實時到站時間，九巴（KMB）＋城巴（Citybus）＋綠色專線小巴（GMB）。純靜態 PWA，無 build step、無後端、無 key。
 
 ## 檔案
 
