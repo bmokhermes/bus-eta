@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v173';
+  const BUILD = 'v174';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3492,13 +3492,17 @@
       r.p.forEach((i, n) => { const d = stopDistM(i); if (d != null && d < bd) { bd = d; best = n; } });
       return best;
     })();
+    const schE = schedOf(r), schDay = Sched.dayType();
+    const schLine = Sched.label(schE, schDay);
+    const schTags = Sched.tags(schE).map(x => `<span class="stag">${esc(x)}</span>`).join('');
     $view.innerHTML = `
       <div class="backline"><button id="back">‹ 返回</button><span class="t">${esc(CO[r.co])} ${esc(r.r)}</span></div>
       <div class="card">
         <div class="card-h"><div class="grow">
           <h2><span class="badge ${COC[r.co]}">${esc(r.r)}</span>${esc(labels(r).o)} → ${esc(labels(r).d)}</h2>
-          <div class="meta"><span id="total">${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)} · 撳站名睇到站時間</span></div>
+          <div class="meta"><span id="total">${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)}</span></div>
           <div class="meta" id="fareline"></div>
+          ${(schLine || schTags) ? `<div class="meta sched" id="rtsched">${schTags}${schTags && schLine ? ' ' : ''}${esc(schLine)}</div>` : ''}
         </div>
         <button class="star ${isRouteSaved(r.k) ? 'on' : ''}" data-rstar="${esc(r.k)}" aria-label="${isRouteSaved(r.k) ? '移除路線' : '收藏路線'}">★</button></div>
       </div>
@@ -3508,11 +3512,10 @@
         if (!g) return '';
         const wm = dm != null ? walkEst(dm) : null;
         const on = isTripSaved(g.key, r.r, r.b);
-        const sch = Sched.label(schedOf(r), Sched.dayType());
         return `<div class="njcard">
           <button class="njbody" id="nearjump" data-jump="${nearIdx}" aria-label="跳去最近嘅站（第 ${nearIdx + 1} 站）">
             <span class="jrow1"><span class="jtag">最近嘅站</span></span>
-            <span class="jrow2"><b>#${nearIdx + 1}</b><span class="jname">${esc(g.name)}</span>${sch ? `<span class="jsched">${esc(sch.replace(' · 約 ', ' · '))}</span>` : ''}</span>
+            <span class="jrow2"><b>#${nearIdx + 1}</b><span class="jname">${esc(g.name)}</span><span class="jetas" id="njchips"></span></span>
             <span class="jrow3">${dm != null ? fmtDist(dm) : ''}${wm ? `${dm != null ? '。' : ''}步行約 ${wm} 分鐘` : ''}</span>
           </button>
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="${on ? '移除班次收藏' : '收藏班次'}">★</button>
@@ -3546,11 +3549,12 @@
       setTimeout(() => row.classList.remove('flash'), 1800);
     };
     fillDurations(r, here, my);
+    if (nearIdx >= 0) fillNearChips(r, nearIdx);
     fareFor(r).then(fares => {
       if (!fares || my !== seq) return;
       const first = fares[0];
       const line = document.getElementById('fareline');
-      if (line && first) line.textContent = `全程 ${window.Fare.fmtFare(first)} · 成人八達通，喺呢個方向總站上車`;
+      if (line && first) line.textContent = `全程 ${window.Fare.fmtFare(first)}`;
       $view.querySelectorAll('[data-fare-i]').forEach(el => {
         el.textContent = window.Fare.fmtFare(fares[+el.dataset.fareI]);
       });
@@ -3650,6 +3654,21 @@
     return mins;
   }
 
+  /** 最近站嘅即時班次 —— 同「我的班次」用同一套 chips（即將／5 分／11 分）。 */
+  async function fillNearChips(r, n) {
+    const el = document.getElementById('njchips');
+    if (!el) return;
+    el.innerHTML = '<span class="eta none">…</span>';
+    try {
+      /* 同「我的班次」完全一樣嘅來源：睇呢個站所有路線嘅到站，揀返自己嗰條 */
+      const i = r.p[n];
+      const g = clusterGroup(i) || STOP_GROUP[i] || { co: STOPS[i][0], name: STOPS[i][2], members: [i], key: 'one|' + i };
+      const rows = await rowsFor(g);
+      const row = rows.find(x => x.route === r.r && (x.dir === r.b || !x.dir)) || rows.find(x => x.route === r.r);
+      el.innerHTML = (row && row.etas && row.etas.length) ? chips(row) : '<span class="eta none">—</span>';
+    } catch { el.innerHTML = '<span class="eta none">—</span>'; }
+  }
+
   async function fillDurations(r, here, token) {
     const key = r.k;
     const totalEl = document.getElementById('total');
@@ -3670,8 +3689,7 @@
         const total = Math.round(mins[mins.length - 1]);
         const rest = hIdx >= 0 ? Math.round(mins[mins.length - 1] - mins[hIdx]) : null;
         totalEl.innerHTML = `${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)} · 全程約 <b>${total} 分</b>`
-          + (rest != null ? ` · 由呢站去總站約 <b>${rest} 分</b>` : '')
-          + ' · 撳站名睇到站時間';
+          + (rest != null ? ` · 由呢站去總站約 <b>${rest} 分</b>` : '');
       }
     };
 

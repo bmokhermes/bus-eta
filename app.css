@@ -166,8 +166,9 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .jrow2{display:flex; align-items:baseline; gap:6px; font-size:14.5px; min-width:0}
 .jrow2 b{flex:0 0 auto; font-size:12.5px; font-weight:700; color:var(--ink2); font-variant-numeric:tabular-nums}
 .jname{flex:0 1 auto; min-width:0; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.jsched{flex:1 1 auto; min-width:0; font-size:11.5px; color:var(--ink2); text-align:right;
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.jetas{flex:0 0 auto; display:flex; gap:6px; align-items:baseline; margin-left:auto; white-space:nowrap}
+.jetas .eta{font-size:12.5px}
+.meta.sched{margin-top:2px; font-variant-numeric:tabular-nums}
 .jrow3{margin-top:3px; font-size:12px; color:var(--ink2); font-variant-numeric:tabular-nums}
 .njcard .pin{align-self:center; padding:0 10px}
 /* 跳轉後嘅短暫高亮（用固定樣式，唔用 animation：部分 WebView 會唔播） */
