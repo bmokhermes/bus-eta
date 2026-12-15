@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v171';
+  const BUILD = 'v172';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1847,6 +1847,21 @@
     return waits.length ? { ok: true, waits: waits.map(m => Math.max(0, Math.round(m))) } : { ok: false };
   }
 
+  /** 班次表話而家有冇服務、大概等幾耐。嶼巴 API 只公布未來 60 分鐘班次，
+   *  疏線（60–90 分鐘一班）會回空 → 唔可以當成「今日冇車」。 */
+  function schedNow(r) {
+    const e = schedOf(r);
+    if (!e) return null;
+    const day = Sched.dayType();
+    const t = e[day];
+    if (!t || !t.length) return null;
+    const hk = new Date(Date.now() + 8 * 3600 * 1000);          // 資料係香港時間
+    const hm = hk.getUTCHours() * 60 + hk.getUTCMinutes();
+    const first = t[0], last = t[1], typ = t[2] || t[4] || 15;
+    if (hm < first || hm > last + 10) return null;              // 服務時間外
+    return { wait: Math.max(1, Math.round(typ / 2)), headway: typ };
+  }
+
   /** When every known ETA leaves before you get there, guess the next one from the observed headway. */
   function headwayWait(waits, arrive) {
     const w = (waits || []).filter(x => x != null).sort((a, b) => a - b);
@@ -1926,7 +1941,13 @@
     const judge = async it => {
       const j = it.j;
       let a, b = null, c = null;
-      if (it.kind === 'direct') a = await busAt(j.r.p[j.b], j.r.r, j.r.b);
+      if (it.kind === 'direct') {
+        a = await busAt(j.r.p[j.b], j.r.r, j.r.b);
+        if (a.ok === false || a.ok == null) {       // 實時班次窗口外／未確認，但班次表話有車
+          const sw = schedNow(j.r);
+          if (sw) a = { ok: 'sched', waits: [sw.wait], sched: true };
+        }
+      }
       else if (it.kind === 'transfer') {
         a = await busAt(j.a.r.p[j.a.bi], j.a.r.r, j.a.r.b);
         if (a.ok !== false) b = await busAt(j.bStop, j.b.r.r, j.b.r.b);
@@ -1946,6 +1967,10 @@
           return best;
         };
         a = await nextBus(clusterGroup(j.a.r.p[j.a.bi]), j.a.r.r);
+        if (a.ok === false || a.ok == null) {
+          const sw = schedNow(j.a.r);
+          if (sw) a = { ok: 'sched', waits: [sw.wait], sched: true };
+        }
         if (a.ok !== false) b = await at(j.mid.r.p[j.mid.bi], j.mid.r.r);
         if (b && b.ok !== false) c = await at(j.b.r.p[j.b.n], j.b.r.r);
       }
@@ -1983,9 +2008,10 @@
         };
       }
       // 首程一定要有實時班次；轉車程「未確認」都照顯示（ok:null），只有明確冇服務（ok:false）才唔要
+      const okA = a.ok === true || a.ok === 'sched';
       const live = x.kind === 'direct'
-        ? !special && a.ok === true
-        : !special && a.ok === true && (!b || b.ok !== false);
+        ? !special && okA
+        : !special && okA && (!b || b.ok !== false);
       const wIn = x.kind === 'direct' ? j.bo.w : j.a.bo.w;
       const wOut = x.kind === 'direct' ? j.al.w : j.b.al.w;
       const rideA = x.kind === 'direct' ? rideEstimate(j.r, j.b, j.a) : rideEstimate(j.a.r, j.a.bi, j.a.n);
@@ -2024,7 +2050,9 @@
 
     const measure = x => {
       if (x.kind === 'triple') {
-        const waitA = pickWait(x.a && x.a.waits, x.walkIn);
+        /* 班次表 fallback 冇「邊一班車」概念，唔可以用 lead 去篩走（步行 6 分鐘就會當等唔到） */
+      const waitA = pickWait(x.a && x.a.waits, x.walkIn)
+        ?? ((x.a && x.a.sched && x.a.waits && x.a.waits.length) ? x.a.waits[0] : null);
         const boardA = x.walkIn + (waitA ?? 5);
         const alightA = boardA + x.rideA;
         const arrive1 = alightA + x.tW1;
@@ -2044,7 +2072,9 @@
         const destAt = alightB + x.walkOut;
         return { waitA, boardAt: boardA, alightAt: alightA, waitM, estM, boardM, alightM, waitB, estB, boardB, alightB, destAt, total: destAt };
       }
-      const waitA = pickWait(x.a && x.a.waits, x.walkIn);
+      /* 班次表 fallback 冇「邊一班車」概念，唔可以用 lead 去篩走（步行 6 分鐘就會當等唔到） */
+      const waitA = pickWait(x.a && x.a.waits, x.walkIn)
+        ?? ((x.a && x.a.sched && x.a.waits && x.a.waits.length) ? x.a.waits[0] : null);
       const boardAt = x.walkIn + (waitA ?? 5);
       const alightAt = boardAt + x.rideA;
       let waitB = null, waitBEst = false, arriveB = alightAt + x.tWalkM;
@@ -2076,7 +2106,8 @@
     const stepsFor = (x, m, bad) => {
       const j = x.j;
       const parts = [];
-      const waitA = bad ? '' : (m.waitA == null ? '班次未確認' : `到站後約等 ${m.waitA} 分鐘`);
+      const waitA = bad ? '' : (m.waitA == null ? '班次未確認'
+        : `到站後約等 ${m.waitA} 分鐘${(x.a && x.a.sched) ? '（按班次表）' : ''}`);
       const walk = (at, w, extra) => step(at, markDot, `步行：${fmtDist(w ? w.m : 0)}`,
         `${walkTimeText(w)}${extra ? ' · ' + extra : ''}`);
 

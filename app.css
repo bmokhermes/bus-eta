@@ -248,10 +248,11 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .co.gmb{background:#0a8f5b; color:#fff}
 .co.kmb{background:#e2231a; color:#fff}
 .co.ctb{background:#ffd400; color:#12265f}
+.co.nlb{background:#2b59a8; color:#fff}
 .badge.kmb{background:#fff; color:#111; border:1.5px solid #e2231a; padding:4px 7px}
 .badge.ctb{background:#ffd400; color:#12265f; border:1.5px solid #ffd400; padding:4px 7px}
 .badge.gmb{background:#fff; color:#07643f; border:1.5px solid #0a8f5b; padding:4px 7px}
-.badge.nlb{background:#e8f1ff; color:#16367a; border:1.5px solid #2b59a8; padding:4px 7px}
+.badge.nlb{background:#fff; color:#16367a; border:1.5px solid #2b59a8; padding:4px 7px}
 .hit .t{flex:1; min-width:0}
 .hit .t .n{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .hit .t .s{font-size:12px; color:var(--ink2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
