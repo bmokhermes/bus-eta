@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v174';
+  const BUILD = 'v175';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3493,16 +3493,15 @@
       return best;
     })();
     const schE = schedOf(r), schDay = Sched.dayType();
-    const schLine = Sched.label(schE, schDay);
+    const schLine = schedText(schE, schDay);
     const schTags = Sched.tags(schE).map(x => `<span class="stag">${esc(x)}</span>`).join('');
     $view.innerHTML = `
       <div class="backline"><button id="back">‹ 返回</button><span class="t">${esc(CO[r.co])} ${esc(r.r)}</span></div>
-      <div class="card">
+      <div class="card rtcard">
         <div class="card-h"><div class="grow">
-          <h2><span class="badge ${COC[r.co]}">${esc(r.r)}</span>${esc(labels(r).o)} → ${esc(labels(r).d)}</h2>
-          <div class="meta"><span id="total">${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)}</span></div>
-          <div class="meta" id="fareline"></div>
-          ${(schLine || schTags) ? `<div class="meta sched" id="rtsched">${schTags}${schTags && schLine ? ' ' : ''}${esc(schLine)}</div>` : ''}
+          <h2><span class="badge ${COC[r.co]}">${esc(r.r)}</span>${esc(labels(r).o)} → ${esc(labels(r).d)}${schTags}</h2>
+          <div class="meta rmeta"><span id="total">${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)}</span><span id="fareline"></span></div>
+          ${schLine ? `<div class="meta sched rmeta" id="rtsched">${esc(schLine)}</div>` : ''}
         </div>
         <button class="star ${isRouteSaved(r.k) ? 'on' : ''}" data-rstar="${esc(r.k)}" aria-label="${isRouteSaved(r.k) ? '移除路線' : '收藏路線'}">★</button></div>
       </div>
@@ -3516,7 +3515,7 @@
           <button class="njbody" id="nearjump" data-jump="${nearIdx}" aria-label="跳去最近嘅站（第 ${nearIdx + 1} 站）">
             <span class="jrow1"><span class="jtag">最近嘅站</span></span>
             <span class="jrow2"><b>#${nearIdx + 1}</b><span class="jname">${esc(g.name)}</span><span class="jetas" id="njchips"></span></span>
-            <span class="jrow3">${dm != null ? fmtDist(dm) : ''}${wm ? `${dm != null ? '。' : ''}步行約 ${wm} 分鐘` : ''}</span>
+            <span class="jrow3">${dm != null ? `距離 ${fmtDist(dm)}。` : ''}${wm ? `步行約 ${wm} 分鐘` : ''}</span>
           </button>
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="${on ? '移除班次收藏' : '收藏班次'}">★</button>
         </div>`;
@@ -3554,7 +3553,7 @@
       if (!fares || my !== seq) return;
       const first = fares[0];
       const line = document.getElementById('fareline');
-      if (line && first) line.textContent = `全程 ${window.Fare.fmtFare(first)}`;
+      if (line && first) line.textContent = ` · 全程 ${window.Fare.fmtFare(first)}`;
       $view.querySelectorAll('[data-fare-i]').forEach(el => {
         el.textContent = window.Fare.fmtFare(fares[+el.dataset.fareI]);
       });
@@ -3652,6 +3651,12 @@
     const mins = estimateMinutes(r, etas);
     durCache.set(r.k, { t: Date.now(), mins });
     return mins;
+  }
+
+  /** 「平日 05:15–00:00 · 約 6 分鐘」→「… · 每約 6 分鐘一班」（Sched.label 嗰個數字係班距／headway） */
+  function schedText(e, day) {
+    const lab = Sched.label(e, day) || '';
+    return lab.replace(/ · 約 (\d+) 分鐘$/, ' · 每約 $1 分鐘一班');
   }
 
   /** 最近站嘅即時班次 —— 同「我的班次」用同一套 chips（即將／5 分／11 分）。 */
