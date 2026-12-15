@@ -167,6 +167,17 @@ header 右上齒輪 → `#/settings`，設定存 `buseta.prefs.v1`：
 - **24px pill**：按鈕、卡片；chips 用 pill；輸入框 12px
 - 深色：canvas `#0e0f0c`、card `#191b16`
 
+## 搜尋支援正則式（v168）
+三個搜尋欄（P2 `#q`、P5 目的地 `#dq`、P8 食肆 `#fq`）預設仍然係普通包含搜尋；用 **`/…/` 包住**就當正則，可以帶 flags（`i`、`u` 等；`g`／`y` 會自動剝走，因為 `test()` 記 `lastIndex` 會時中時唔中）。
+
+- `lib/regexq.js`（UMD）：`parse(term)` → `{isRe, re, error}`、`split(str)`（`/…/` 內嘅空白唔切）、`test(q, s)`、`score(q, routeNumber)`（0 全中／1 開頭／2 中間）、`errorOf(q)`
+- P2：路線號用 `Rxq.score`；站名用 `Rxq.test`（中文名同英文名都試）；兩地搜尋每個詞各自判斷 —— 文字詞照舊行地名層（`Place.resolve`），正則詞就直接喺站名試（唔做方圓展開）
+- P5 目的地：正則**只搜本地站名**（Photon 地址 geocoder 唔識正則），最多列 10 個站
+- P8 食肆：正則過濾 `name／en／addr` 再交 `Food.rank`
+- 寫錯正則 → 即刻出「正則式有錯」＋例子，唔會靜靜哋冇結果
+- 防呆：pattern 最長 200 字、空 pattern 拒絕、`new RegExp` 包 try/catch（唔會炸 app）
+- 測試：`tests/regexq.test.mjs`（9 個）
+
 ## 設定頁整理（v167）
 - **移除「強調色」**：`html[data-theme=…]` 同 `html[data-skin=…]` 同特異度，skin 喺 CSS 後面 → skill 一揀就蓋過強調色，個掣等於冇用。已刪 UI、`prefs.theme`、`dataset.theme` 同 5 個顏色 block（連 dark 版）。要換色改 `--accent*` 或加 skin。
 - **兩個步行上限加「預設」掣**（1000／1000），跟轉車站半徑、地名半徑同一做法。

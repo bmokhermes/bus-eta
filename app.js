@@ -15,7 +15,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v167';
+  const BUILD = 'v168';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1380,14 +1380,18 @@
     village: 5, hamlet: 6, isolated_dwelling: 7, street: 8, house: 9 }[t] ?? 5);
 
   /** HK names resolve badly on global geocoders (馬鞍山 → 馬鞍山村); our own stop list is the best gazetteer. */
-  function fromStops(q) {
-    const k = String(q || '').replace(/\s+/g, '');
-    if (k.length < 2) return null;
+  function fromStops(term) {
+    const q = Rxq.parse(term);
+    const k = q.isRe ? '' : String(term || '').replace(/\s+/g, '');
+    if (q.isRe ? !!q.error : k.length < 2) return null;
     const bias = geo || { lat: 22.32, lon: 114.17 };
     const hits = [];
     for (const g of GROUPS) {
       if (!g.lat || !g.lon) continue;
-      if (g.name.replace(/\s+/g, '').startsWith(k)) hits.push(g);
+      const hit = q.isRe
+        ? (Rxq.test(q, g.name) || Rxq.test(q, g.nameEn || ''))
+        : g.name.replace(/\s+/g, '').startsWith(k);
+      if (hit) hits.push(g);
     }
     if (!hits.length) return null;                    // 一個站名都對唔上：交返 Photon
     // a district name matches stops all over the map (荃灣 = 30 stops); take the busiest
@@ -1407,7 +1411,7 @@
     }
     const top = best.list.slice(0, 8);
     return {
-      name: hits.length === 1 ? top[0].name : `${q}（附近 ${hits.length} 個站）`,
+      name: hits.length === 1 ? top[0].name : `${term}（附近 ${hits.length} 個站）`,
       detail: hits.length === 1 ? '巴士站名' : '由巴士站名定位 · 最密嗰一帶',
       lat: top.reduce((s, g) => s + g.lat, 0) / top.length,
       lon: top.reduce((s, g) => s + g.lon, 0) / top.length,
@@ -2364,7 +2368,7 @@
     $view.innerHTML = `
       <div class="backline"><button id="back">‹ 返回</button><span class="t">路線規劃</span></div>
       <div class="searchbox">
-        <input id="dq" type="search" placeholder="地址（例：三陂坊 荃灣）｜測試：[荔景] 掃管笏" autocomplete="off" enterkeyhint="search">
+        <input id="dq" type="search" placeholder="地址（例：三陂坊 荃灣）｜/…/ 正則站名｜測試：[荔景] 掃管笏" autocomplete="off" enterkeyhint="search">
       </div>
       <div id="dout"></div>`;
     const q = document.getElementById('dq');
@@ -2477,6 +2481,24 @@
       const term = mm ? mm[2].trim() : term0;
       timer2 = setTimeout(async () => {
         const my = ++destSeq;
+        /* /…/ 正則：只搜本地站名（地址 geocoder 唔識正則），直接列站畀你揀 */
+        const rq = term ? Rxq.parse(term) : null;
+        if (rq && rq.isRe) {
+          const err = Rxq.errorOf(rq);
+          if (err) {
+            out.innerHTML = simBar() + `<div class="empty"><b>正則式有錯</b>${esc(err)}<br>例：<code>/旺角.*站/</code></div>`;
+            wireSim(); return;
+          }
+          const gs = GROUPS.filter(g => g.lat && (Rxq.test(rq, g.name) || Rxq.test(rq, g.nameEn || ''))).slice(0, 10);
+          if (!gs.length) {
+            out.innerHTML = simBar() + '<div class="empty">冇站名符合呢個正則式。試闊啲嘅寫法，例如 <code>/旺角/</code>。</div>';
+            wireSim(); return;
+          }
+          const hits = gs.map(g => ({ name: g.name, detail: `${CO[g.co]} 站`, lat: g.lat, lon: g.lon, type: 'stop' }));
+          out.innerHTML = simBar() + hitsHtml(hits) + '<div class="hint">正則式只搜本地站名（唔會上網搵地址）。</div>';
+          wireHits(hits);
+          return;
+        }
         const own = term ? fromStops(term) : null;
         // 本地站名資料先行：唔等 Photon，網絡死都仲有結果撳
         if (m) out.innerHTML = '<div class="empty">搵模擬位置…</div>';
@@ -2715,7 +2737,7 @@
         <div class="setlabel">${here ? '附近持牌食肆' : '全港持牌食肆'}</div>
         <div class="meta">食環署食肆牌照${simTag} · 手動更新資料</div>
       </div></div></div>
-      <div class="searchbox"><input id="fq" type="search" placeholder="店名或地址（例：麥當勞 荃灣）" autocapitalize="off" autocomplete="off" enterkeyhint="search"></div>
+      <div class="searchbox"><input id="fq" type="search" placeholder="店名或地址（例：麥當勞 荃灣）｜/…/ 正則式" autocapitalize="off" autocomplete="off" enterkeyhint="search"></div>
       <div id="flist"><div class="empty">載入牌照資料…</div></div>`;
 
     const rows = await loadFood();
@@ -2726,7 +2748,15 @@
 
     const paint = async term => {
       const my = ++seq;
-      const hits = Food.rank(Food.search(rows, term), here);
+      const fq = Rxq.parse(term);
+      if (fq.isRe && fq.error) {
+        listBox.innerHTML = `<div class="empty"><b>正則式有錯</b>${esc(fq.error)}<br>例：<code>/茶餐廳/</code>、<code>/^Mc/i</code></div>`;
+        return;
+      }
+      const pool = fq.isRe
+        ? rows.filter(t => Rxq.test(fq, t.name) || Rxq.test(fq, t.en || '') || Rxq.test(fq, t.addr || ''))
+        : Food.search(rows, term);
+      const hits = Food.rank(pool, here);
       const cap = term ? 60 : 40;
       const shown = hits.slice(0, cap);
       if (!shown.length) {
@@ -2973,7 +3003,7 @@
   function renderSearch() {
     $view.innerHTML = `
       <div class="searchbox">
-        <input id="q" type="search" placeholder="路線號 / 站名 / 兩地（例：屯門 美孚）" autocapitalize="characters" autocomplete="off" enterkeyhint="search">
+        <input id="q" type="search" placeholder="路線號 / 站名 / 兩地（例：屯門 美孚）｜/…/ 正則式" autocapitalize="characters" autocomplete="off" enterkeyhint="search">
         <button class="pill" id="go">搜尋</button>
       </div>
       <div class="hist" id="hist" hidden></div>
@@ -3070,9 +3100,23 @@
   }
 
   function renderPairSearch(box, tokens) {
-    const res = tokens.map(tk => Place.resolve(PLACES, tk, {
-      names: STOP_NAMES, pts: STOP_PTS, radius: prefs.placeM, on: prefs.placeOn !== false,
-    }));
+    const bad = tokens.map(tk => Rxq.errorOf(Rxq.parse(tk))).find(Boolean);
+    if (bad) {
+      box.innerHTML = `<div class="empty"><b>正則式有錯</b>${esc(bad)}<br>例：<code>/^9\\d{2}$/</code>、<code>/旺角.*街/i</code></div>`;
+      return;
+    }
+    /* 文字 → 原本嘅地名層（站名 ∪ 方圓）；/…/ → 直接喺站名試正則（唔做地名範圍） */
+    const res = tokens.map(tk => {
+      const q = Rxq.parse(tk);
+      if (!q.isRe) {
+        return Place.resolve(PLACES, tk, {
+          names: STOP_NAMES, pts: STOP_PTS, radius: prefs.placeM, on: prefs.placeOn !== false,
+        });
+      }
+      const set = new Set();
+      if (!q.error) STOPS.forEach((s, i) => { if (Rxq.test(q, s[2] || '') || Rxq.test(q, s[3] || '')) set.add(i); });
+      return { place: null, r: prefs.placeM, strict: set, geo: new Set(), set };
+    });
     const hits = routesTouching(res.map(r => r.set), res.map(r => r.strict));
     const seen = new Set();
     const list = [];
@@ -3093,12 +3137,12 @@
     /* 車站：每個地名各自一段（最多 6 個，按距離）。分開列出係因為「乜都搵唔到」通常
        只係另一邊嘅站被距離排到好後，唔代表冇站。 */
     const stopGroups = tokens.map((tk, ti) => {
-      const t = tk.toLowerCase();
+      const q = Rxq.parse(tk);
       const set = res[ti] ? res[ti].set : null;
       const gk = new Set();                          // 地名展開到嘅站 → 佢哋所屬 group
       if (set) for (const i of set) { const g = STOP_GROUP[i]; if (g) gk.add(g.key); }
       const gs = GROUPS.filter(g =>
-        g.name.toLowerCase().includes(t) || (g.nameEn || '').toLowerCase().includes(t) || gk.has(g.key));
+        Rxq.test(q, g.name) || Rxq.test(q, g.nameEn || '') || gk.has(g.key));
       gs.sort((a, b) => {
         const da = groupDist(a), db = groupDist(b);
         if (da != null && db != null) return da - db;
@@ -3207,7 +3251,7 @@
       const q = document.getElementById('q');
       if (q && q.value.trim() === term) runSearch(term);   // repaint once, now with 班次
     });
-    const tokens = term.trim().split(/[\s,，、]+/).filter(Boolean);
+    const tokens = Rxq.split(term);
     if (tokens.length >= 2) {
       if (!PLACES) loadPlaces().then(() => {
         const q = document.getElementById('q');
@@ -3217,6 +3261,11 @@
       return;
     }
     const t = term.toLowerCase();
+    const q = Rxq.parse(term);
+    if (Rxq.errorOf(q)) {
+      box.innerHTML = `<div class="empty"><b>正則式有錯</b>${esc(q.error)}<br>例：<code>/^9\\d{2}$/</code>、<code>/旺角.*街/i</code></div>`;
+      return;
+    }
 
     /* 路線號同地名用同一套規則，唔再係兩條唔同嘅路：
        1. 路線號 完全／前綴／包含 → 高分
@@ -3225,12 +3274,12 @@
        結果永遠係「路線」＋「車站」兩段，排序同 cap 一致。 */
     const numMatches = [];
     for (const r of ROUTES) {
-      const sc = Search.score(r.r, t);
+      const sc = Rxq.score(q, r.r);
       if (sc >= 0) numMatches.push({ score: sc, r });
     }
 
-    const nameGroups = GROUPS.filter(g =>
-      g.name.toLowerCase().includes(t) || (g.nameEn || '').toLowerCase().includes(t));
+    /* 文字＝原本嘅包含搜尋；/…/ 就逐個站名試正則（站名英文都試） */
+    const nameGroups = GROUPS.filter(g => Rxq.test(q, g.name) || Rxq.test(q, g.nameEn || ''));
 
     const viaStop = new Map();                       // route key → 令呢條線命中嘅站（最近嗰個）
     for (const g of nameGroups) {
@@ -3288,12 +3337,12 @@
       }).join('')}</div>` : '';
     /* 打嘅字**完全等於**站名（例如「海栢花園」）＝你想要嗰個站 → 車站段擺前；
        打路線號（87D）或者部分字（馬鞍山）就照舊路線先行。 */
-    const exactStop = GROUPS.some(g => {
+    const exactStop = !q.isRe && GROUPS.some(g => {
       const n = (g.name || '').trim().toLowerCase(), en = (g.nameEn || '').trim().toLowerCase();
       return n === t.trim() || (en && en === t.trim());
     });
     box.innerHTML = (exactStop ? stopHtml + routeHtml : routeHtml + stopHtml)
-      || '<div class="empty"><b>搵唔到</b>試吓路線號（87D）、站名（海栢花園）或者地區（馬鞍山）。</div>';
+      || '<div class="empty"><b>搵唔到</b>試吓路線號（87D）、站名（海栢花園）、地區（馬鞍山），或者用正則：<code>/^9\\d{2}$/</code>。</div>';
 
     wireHits(box);
   }
