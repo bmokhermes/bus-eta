@@ -1540,12 +1540,12 @@
     } catch { /* quota */ }
   }
 
-  /** fetch with a hard timeout so a dead routing server can never freeze the UI. */
-  async function fetchTimed(url, opts, ms) {
-    const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), ms);
-    try { return await fetch(url, { ...opts, signal: ac.signal }); }
-    finally { clearTimeout(t); }
+  /** fetch with a hard timeout so a dead routing server can never freeze the UI.
+   *  AbortSignal.timeout() 取代手砌 AbortController + setTimeout（WWG: js/abort-signal-timeout）；
+   *  3 個 caller 都冇傳自己嘅 signal，所以唔需要 AbortSignal.any()。逾時會 reject 一個
+   *  name === 'TimeoutError' 嘅 DOMException（舊版係 'AbortError'；程式碼冇任何地方讀呢個 name）。 */
+  function fetchTimed(url, opts, ms) {
+    return fetch(url, { ...opts, signal: AbortSignal.timeout(ms) });
   }
 
   /**
