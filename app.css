@@ -341,7 +341,8 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .card-h h2 .badge{vertical-align:middle;margin-right:8px;font-size:15px;min-width:46px}
 .nearest{font-size:10.5px;font-weight:700;color:var(--accent-ink);background:var(--accent-soft);
   border-radius:6px;padding:1px 5px;vertical-align:1px;white-space:nowrap}
-.hist{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch}
+.hist{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+/* 標準屬性先（Firefox / Chrome 121+），vendor 規則留畀舊 Safari */
 .hist::-webkit-scrollbar{display:none}
 .hchip{display:inline-flex;align-items:center;flex:0 0 auto;background:var(--card);border:1px solid var(--line);
   border-radius:999px;overflow:hidden}
