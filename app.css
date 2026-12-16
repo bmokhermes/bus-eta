@@ -1,8 +1,12 @@
 :root{
   --bg:#f2f4f7; --card:#fff; --ink:#12202b; --ink2:#5d6b78; --line:#e3e8ee;
+  /* 跟 prefers-color-scheme 話畀 UA 知：原生 scrollbar／表單控件／輸入框清除掣都要用同一邊 */
+  color-scheme:light dark;
   /* --accent: decoration / borders / fills (≥3:1 as a graphic). --accent-ink: accent as TEXT,
      darkened per theme so small accent labels clear AA 4.5:1 in light mode. */
   --accent:#0d97ab; --accent-ink:#08707f; --accent-soft:#e1f6fa; --warn:#b4531a;
+  /* 收藏星／釘：未選用 --ink2（跟 skin），已選用語意金色（唔跟主題） */
+  --star-on:#f5b301;
   --radius:16px; --shadow:0 1px 2px rgba(16,32,44,.06),0 8px 24px rgba(16,32,44,.06);
 }
 @media (prefers-color-scheme: dark){
@@ -110,12 +114,11 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .grow{flex:1; min-width:0}
 .star{
   border:0; background:none; font-size:20px; line-height:1; padding:4px 2px;
-  color:#7d8b98; cursor:pointer; position:relative;
+  color:var(--ink2); cursor:pointer; position:relative;
 }
 /* keep the glyph small but give the tap a 44px box (no layout shift) */
 .star::after{content:''; position:absolute; inset:-11px -10px}
-.star.on{color:#f5b301}
-@media (prefers-color-scheme: dark){ .star{color:#63727f} .star.on{color:#f5b301} }
+.star.on{color:var(--star-on)}
 
 .rows{list-style:none; margin:0; padding:0 6px 6px}
 .row{display:flex; align-items:center; gap:10px; padding:9px 8px; border-top:1px solid var(--line)}
@@ -132,12 +135,11 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .co.num{background:none;color:var(--ink2);padding:0;min-width:20px;text-align:right}
 .pin{
   flex:0 0 auto; border:0; background:none; padding:0; width:24px; text-align:right;
-  font-size:15px; line-height:1; color:#7d8b98; cursor:pointer; position:relative;
+  font-size:15px; line-height:1; color:var(--ink2); cursor:pointer; position:relative;
 }
 /* 24×15 glyph → 44×44 touch box, no layout shift */
 .pin::after{content:''; position:absolute; inset:-15px -10px}
-.pin.on{color:#f5b301}
-@media (prefers-color-scheme: dark){ .pin{color:#63727f} }
+.pin.on{color:var(--star-on)}
 .mapbtn{
   display:inline-flex; align-items:center; gap:3px; margin-left:7px; vertical-align:1px;
   font-size:11px; font-weight:700; text-decoration:none; letter-spacing:.2px;
