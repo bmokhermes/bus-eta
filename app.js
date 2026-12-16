@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v178';
+  const BUILD = 'v179';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3095,7 +3095,12 @@
       runSearch(v);
       q.blur();
     };
-    q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } };
+    /* IME：中文輸入法組字中嘅 Enter 係「揀字」，唔係送出搜尋。冇 isComposing 檢查就會喺
+       打「旺角」未揀字就跳去搜尋，而且 q.blur() 會斬斷組字（keyCode 229 係舊 Android WebView）。 */
+    q.onkeydown = e => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
+    };
     document.getElementById('go').onclick = doSearch;
     renderHist();
     runSearch('');
