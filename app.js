@@ -296,7 +296,7 @@
   }
   const writeSaved = () => localStorage.setItem(SAVED_KEY, JSON.stringify(saved));
 
-  const sameSet = (a, b) => (a || []).slice().sort().join(',') === (b || []).slice().sort().join(',');
+  const sameSet = (a, b) => (a || []).toSorted().join(',') === (b || []).toSorted().join(',');
   const isStopSaved = (k, ids) => saved.some(x => x.t === 'stop' && x.k === k && sameSet(x.m, ids && ids.length ? ids : null));
   const isRouteSaved = k => saved.some(x => x.t === 'route' && x.k === k);
   function toggleRoute(k) {
@@ -1077,7 +1077,7 @@
       const items = byKey.get(k);
       if (items.length === 1) return flatTripRow(items[0].t, items[0].n);
       const g0 = GROUP_BY_KEY.get(items[0].t.k);
-      const sorted = items.slice().sort((a, b) =>
+      const sorted = items.toSorted((a, b) =>
         (a.t.d === b.t.d ? 0 : a.t.d === 'O' ? -1 : 1) ||
         GROUP_BY_KEY.get(a.t.k).name.localeCompare(GROUP_BY_KEY.get(b.t.k).name, 'zh-Hant'));
       const dests = [...new Set(items.map(x => x.t.dest).filter(Boolean))];
@@ -1318,7 +1318,7 @@
       if (my !== seq) return;
       const top = active || pinned;
       const ordered = top
-        ? rows.slice().sort((a, b) => Number(b.route + '|' + b.dir === top) - Number(a.route + '|' + a.dir === top))
+        ? rows.toSorted((a, b) => Number(b.route + '|' + b.dir === top) - Number(a.route + '|' + a.dir === top))
         : rows;
       const rowHtml = r => {
         const on = isTripSaved(g.key, r.route, r.dir);
@@ -3395,8 +3395,7 @@
       }
       stops = [...seen.values()].sort((a, b) => a.n - b.n).map(x => x.g);
     }
-    stops = stops.slice()
-      .sort((a, b) => {
+    stops = stops.toSorted((a, b) => {
         const da = groupDist(a), db = groupDist(b);
         if (da != null && db != null) return da - db;
         if (da != null) return -1;
