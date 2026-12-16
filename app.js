@@ -3063,7 +3063,7 @@
     const box = document.getElementById('hist');
     if (!box) return;
     const h = readHist();
-    if (!h.length) { box.hidden = true; box.innerHTML = ''; return; }
+    if (!h.length) { box.hidden = true; box.replaceChildren(); return; }
     box.hidden = false;
     box.innerHTML = h.map(t => `<span class="hchip"><button class="hgo" data-h="${esc(t)}">${esc(t)}</button><button class="hx" data-x="${esc(t)}" aria-label="刪除">×</button></span>`).join('');
     box.querySelectorAll('.hgo').forEach(b => b.onclick = () => {
