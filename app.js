@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v179';
+  const BUILD = 'v181';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -296,7 +296,7 @@
   }
   const writeSaved = () => localStorage.setItem(SAVED_KEY, JSON.stringify(saved));
 
-  const sameSet = (a, b) => (a || []).slice().sort().join(',') === (b || []).slice().sort().join(',');
+  const sameSet = (a, b) => (a || []).toSorted().join(',') === (b || []).toSorted().join(',');
   const isStopSaved = (k, ids) => saved.some(x => x.t === 'stop' && x.k === k && sameSet(x.m, ids && ids.length ? ids : null));
   const isRouteSaved = k => saved.some(x => x.t === 'route' && x.k === k);
   function toggleRoute(k) {
@@ -1077,7 +1077,7 @@
       const items = byKey.get(k);
       if (items.length === 1) return flatTripRow(items[0].t, items[0].n);
       const g0 = GROUP_BY_KEY.get(items[0].t.k);
-      const sorted = items.slice().sort((a, b) =>
+      const sorted = items.toSorted((a, b) =>
         (a.t.d === b.t.d ? 0 : a.t.d === 'O' ? -1 : 1) ||
         GROUP_BY_KEY.get(a.t.k).name.localeCompare(GROUP_BY_KEY.get(b.t.k).name, 'zh-Hant'));
       const dests = [...new Set(items.map(x => x.t.dest).filter(Boolean))];
@@ -1318,7 +1318,7 @@
       if (my !== seq) return;
       const top = active || pinned;
       const ordered = top
-        ? rows.slice().sort((a, b) => Number(b.route + '|' + b.dir === top) - Number(a.route + '|' + a.dir === top))
+        ? rows.toSorted((a, b) => Number(b.route + '|' + b.dir === top) - Number(a.route + '|' + a.dir === top))
         : rows;
       const rowHtml = r => {
         const on = isTripSaved(g.key, r.route, r.dir);
@@ -1540,12 +1540,12 @@
     } catch { /* quota */ }
   }
 
-  /** fetch with a hard timeout so a dead routing server can never freeze the UI. */
-  async function fetchTimed(url, opts, ms) {
-    const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), ms);
-    try { return await fetch(url, { ...opts, signal: ac.signal }); }
-    finally { clearTimeout(t); }
+  /** fetch with a hard timeout so a dead routing server can never freeze the UI.
+   *  AbortSignal.timeout() 取代手砌 AbortController + setTimeout（WWG: js/abort-signal-timeout）；
+   *  3 個 caller 都冇傳自己嘅 signal，所以唔需要 AbortSignal.any()。逾時會 reject 一個
+   *  name === 'TimeoutError' 嘅 DOMException（舊版係 'AbortError'；程式碼冇任何地方讀呢個 name）。 */
+  function fetchTimed(url, opts, ms) {
+    return fetch(url, { ...opts, signal: AbortSignal.timeout(ms) });
   }
 
   /**
@@ -3063,7 +3063,7 @@
     const box = document.getElementById('hist');
     if (!box) return;
     const h = readHist();
-    if (!h.length) { box.hidden = true; box.innerHTML = ''; return; }
+    if (!h.length) { box.hidden = true; box.replaceChildren(); return; }
     box.hidden = false;
     box.innerHTML = h.map(t => `<span class="hchip"><button class="hgo" data-h="${esc(t)}">${esc(t)}</button><button class="hx" data-x="${esc(t)}" aria-label="刪除">×</button></span>`).join('');
     box.querySelectorAll('.hgo').forEach(b => b.onclick = () => {
@@ -3395,8 +3395,7 @@
       }
       stops = [...seen.values()].sort((a, b) => a.n - b.n).map(x => x.g);
     }
-    stops = stops.slice()
-      .sort((a, b) => {
+    stops = stops.toSorted((a, b) => {
         const da = groupDist(a), db = groupDist(b);
         if (da != null && db != null) return da - db;
         if (da != null) return -1;
