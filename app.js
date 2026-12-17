@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v183';
+  const BUILD = 'v184';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1270,7 +1270,8 @@
   let pinCtx = null;              // { groupKey, key } — stays pinned to the top until you leave the stop
 
   async function loadGroupRows(g, hl) {
-    const my = ++seq, ul = document.getElementById('srows');
+    seq++;                                   // 令其他頁未完成嘅 render 失效
+    const ul = document.getElementById('srows');
     if (!ul) return;
     const active = (hl || (hlCtx && hlCtx.groupKey === g.key && Date.now() < hlCtx.until ? hlCtx.hl : '')) || '';
     const pinned = pinCtx && pinCtx.groupKey === g.key ? pinCtx.key : '';
@@ -1315,7 +1316,9 @@
         || a.route.localeCompare(b.route, 'en', { numeric: true })
         || String(a.dir).localeCompare(String(b.dir)));
       groupCache.set(g.key, { t: Date.now(), rows });
-      if (my !== seq) return;
+      /* 只在「呢個 #srows 仍然係當前站頁」時才畫：用 DOM identity 而唔係全域 seq，
+         否則 boot 嘅 refreshAll／第二次 route 會令呢一版永遠畫唔出（會停在「載入中…」等 15 秒）。 */
+      if (!ul.isConnected || ul !== document.getElementById('srows')) return;
       const top = active || pinned;
       const ordered = top
         ? rows.toSorted((a, b) => Number(b.route + '|' + b.dir === top) - Number(a.route + '|' + a.dir === top))
@@ -4169,7 +4172,8 @@
         if (saved.length !== before) dirty = true;
         if (dirty) writeSaved();
         route();
-        refreshAll().catch(() => {});
+        /* 只有 P1（我的班次）需要呢個補畫；喺其他頁跑只會白白多打一輪 request */
+        if ((location.hash || '#/saved').startsWith('#/saved')) refreshAll().catch(() => {});
       });
     } catch (e) {
       window.__bootErr = String((e && e.stack) || e);
