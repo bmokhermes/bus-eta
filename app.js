@@ -13,13 +13,13 @@
     /* 港鐵巴士（Light Rail Feeder Bus，K 線／506）：POST 一次過攞成條線所有站 */
     mtrBus: 'https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule',
   };
-  const CO = { K: '九巴', C: '城巴', G: '小巴', N: '嶼巴', M: '港鐵巴士' };
+  const CO = { K: '九巴', C: '城巴', G: '小巴', N: '嶼巴', M: '鐵巴' };
   const COC = { K: 'kmb', C: 'ctb', G: 'gmb', N: 'nlb', M: 'mtr' };
   const SAVED_KEY = 'buseta.saved.v2';
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v196';
+  const BUILD = 'v197';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
