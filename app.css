@@ -277,6 +277,7 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .badge.ctb{background:#ffd400; color:#12265f; border:1.5px solid #ffd400; padding:4px 7px}
 .badge.gmb{background:#fff; color:#07643f; border:1.5px solid #0a8f5b; padding:4px 7px}
 .badge.nlb{background:#fff; color:#16367a; border:1.5px solid #2b59a8; padding:4px 7px}
+.badge.mtr{background:#fff; color:#6b2f8a; border:1.5px solid #8b45b0; padding:4px 7px}
 .hit .t{flex:1; min-width:0}
 .hit .t .n{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .hit .t .s{font-size:12px; color:var(--ink2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}

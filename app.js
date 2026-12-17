@@ -10,14 +10,16 @@
     gmbRouteStop: (rid, seq, sseq) => `https://data.etagmb.gov.hk/eta/route-stop/${rid}/${seq}/${sseq}`,
     /* 嶼巴（新大嶼山巴士）：一條線一個方向一個 routeId，要指定站 */
     nlbEta: (rid, sid) => `https://rt.data.gov.hk/v2/transport/nlb/stop.php?action=estimatedArrivals&routeId=${encodeURIComponent(rid)}&stopId=${encodeURIComponent(sid)}&language=tc`,
+    /* 港鐵巴士（Light Rail Feeder Bus，K 線／506）：POST 一次過攞成條線所有站 */
+    mtrBus: 'https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule',
   };
-  const CO = { K: '九巴', C: '城巴', G: '小巴', N: '嶼巴' };
-  const COC = { K: 'kmb', C: 'ctb', G: 'gmb', N: 'nlb' };
+  const CO = { K: '九巴', C: '城巴', G: '小巴', N: '嶼巴', M: '港鐵巴士' };
+  const COC = { K: 'kmb', C: 'ctb', G: 'gmb', N: 'nlb', M: 'mtr' };
   const SAVED_KEY = 'buseta.saved.v2';
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v194';
+  const BUILD = 'v195';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -158,6 +160,38 @@
       const route = {
         k: r.k, co: 'N', r: r.r, b: r.b === 'I' ? 'I' : 'O', s: '1', id: r.id,
         reg: '', o: r.o || '', d: r.d || '', oe: '', de: '', desc: '', hw: [], p,
+      };
+      if (ROUTE_BY_KEY.has(route.k)) continue;
+      ROUTES.push(route);
+      ROUTE_BY_KEY.set(route.k, route);
+      for (const i of p) STOP_ROUTES[i].push(route.k);
+    }
+  }
+
+  let _mtrDone = false;
+  async function loadMtr() {
+    if (_mtrDone) return false;
+    _mtrDone = true;
+    try { await mergeMtr(); return true; } catch (e) { console.warn('mtr skipped', e); return false; }
+  }
+
+  /** 港鐵巴士（Light Rail Feeder Bus，K12／K51／K53／506…）併入同一套 STOPS／ROUTES（co='M'）。
+   *  站 ID 同 MTR getSchedule 嘅 busStopId 一樣（例 K53-U010），所以 ETA 直接對得返。 */
+  async function mergeMtr() {
+    const res = await fetch('./data/mtr.json');
+    if (!res.ok) return;
+    const db = await res.json();
+    const base = STOPS.length;
+    for (const s of (db.stops || [])) {
+      STOPS.push(['M', String(s[0]), s[1] || s[2] || '', s[2] || '', s[3], s[4]]);
+      STOP_ROUTES.push([]);
+    }
+    for (const r of (db.routes || [])) {
+      const p = (r.p || []).map(i => base + i).filter(i => i >= base && i < STOPS.length);
+      if (p.length < 2) continue;
+      const route = {
+        k: r.k, co: 'M', r: r.r, b: r.b === 'I' ? 'I' : 'O', s: '1', id: r.id,
+        reg: '', o: r.o || '', d: r.d || '', oe: r.oe || '', de: r.de || '', desc: '', hw: [], p,
       };
       if (ROUTE_BY_KEY.has(route.k)) continue;
       ROUTES.push(route);
@@ -352,6 +386,28 @@
     }
   }
 
+  /* 港鐵巴士 ETA：一個 POST 回晒成條線所有站（U／D 兩邊），10 秒快取——同一站頁幾條線共用 */
+  const mtrCache = new Map();
+  async function mtrSched(routeNo) {
+    const hit = mtrCache.get(routeNo);
+    if (hit && Date.now() - hit.t < 10000) return hit.d;
+    const r = await fetchTimed(API.mtrBus, {
+      method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language: 'zh', routeName: routeNo }),
+    }, 6000);
+    if (!r.ok) throw new Error('mtr http ' + r.status);
+    const d = await r.json();
+    mtrCache.set(routeNo, { t: Date.now(), d });
+    return d;
+  }
+  /** 一個港鐵巴士班次仲有幾多秒：arrival／departure 取最細而合理嗰個（108000 之類係佔位） */
+  function mtrSec(b) {
+    const okv = v => (Number.isFinite(v) && v > 0 && v < 7200) ? v : Infinity;
+    const sec = Math.min(okv(Number(b.arrivalTimeInSecond)), okv(Number(b.departureTimeInSecond)));
+    return Number.isFinite(sec) ? sec : null;
+  }
+
   /** All departures from a stop group: [{co,route,dir,dest,etas:[{eta,rmk,src}]}] */
   async function fetchGroup(g) {
     const map = new Map();
@@ -392,6 +448,25 @@
               add(R.r, R.b, '', R.d, t.eta, t.variant, 'n' + i, i);
             }
           });
+        } else if (STOPS[i][0] === 'M') {
+          const keys = STOP_ROUTES[i].filter(k => k.startsWith('M:'));
+          const rnos = [...new Set(keys.map(k => (ROUTE_BY_KEY.get(k) || {}).r).filter(Boolean))];
+          const scheds = await Promise.all(rnos.map(async rn => {
+            try { return [rn, await mtrSched(rn)]; } catch { return [rn, null]; }
+          }));
+          const byRoute = new Map(scheds);
+          for (const k of keys) {
+            const R = ROUTE_BY_KEY.get(k);
+            const j = R && byRoute.get(R.r);
+            if (!j) continue;
+            const st = (j.busStop || []).find(bs => bs.busStopId === id);
+            if (!st) continue;
+            for (const b of (st.bus || [])) {
+              const sec = mtrSec(b);
+              if (sec == null) continue;
+              add(R.r, R.b, '', R.d, new Date(Date.now() + sec * 1000).toISOString(), '', 'm' + i, i);
+            }
+          }
         } else {
           const keys = STOP_ROUTES[i].filter(k => k.startsWith('C:'));
           const res = await Promise.all(keys.map(async k => {
@@ -2370,7 +2445,7 @@
     planRefresh = async () => {
       const cards = [...slot.querySelectorAll('.jcard')].filter(c => c._state && c.isConnected);
       if (!cards.length) return false;
-      rowsCache.clear(); jsonCache.clear();
+      rowsCache.clear(); jsonCache.clear(); mtrCache.clear();
       await Promise.all(cards.map(async card => {
         const st = card._state;
         try {
@@ -4141,7 +4216,7 @@
     try {
       const h = location.hash || '#/saved';
       const { kind, key } = parseHash();
-      groupCache.clear(); jsonCache.clear();
+      groupCache.clear(); jsonCache.clear(); mtrCache.clear();
       if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) await loadGroupRows(g); }
       else if (kind === 'route') { durCache.clear(); route(); }
       else if (h.startsWith('#/dest')) {
@@ -4205,7 +4280,7 @@
     if (Date.now() - lastResume < 5000) return;        // 連環 focus／visibility 只算一次
     lastResume = Date.now();
     armTick();
-    groupCache.clear(); jsonCache.clear(); rowsCache.clear();
+    groupCache.clear(); jsonCache.clear(); mtrCache.clear(); rowsCache.clear();
     const h = location.hash || '#/saved';
     const { kind, key } = parseHash();
     try {
@@ -4273,8 +4348,8 @@
       startNextUp();
       /* 綠色專線小巴（data/gmb.json，~1 MB）唔阻塞首屏：畫完先背景抓，併入同一套
          STOPS／ROUTES，再重建分組同重畫。失敗就當冇小巴，唔影響巴士。 */
-      Promise.all([loadGmb(), loadNlb()]).then(() => {
-        if (!STOPS.some(s => s[0] === 'G') && !STOPS.some(s => s[0] === 'N')) return;
+      Promise.all([loadGmb(), loadNlb(), loadMtr()]).then(() => {
+        if (!STOPS.some(s => s[0] === 'G') && !STOPS.some(s => s[0] === 'N') && !STOPS.some(s => s[0] === 'M')) return;
         buildGroups();
         STOP_NAMES = STOPS.map(s => ((s[2] || '') + ' ' + (s[3] || '')).toLowerCase());
         STOP_PTS = STOPS.map(s => [s[4], s[5]]);
