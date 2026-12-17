@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v193';
+  const BUILD = 'v194';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -34,6 +34,8 @@
    *  入嘅時候排最低：普通線（0）→ A／E（1）→ NA 通宵（2）。 */
   const isAirportLine = no => /^(A|E|NA)\d/i.test(String(no || '')) || /機場|口岸|港珠澳/.test(String(no || ''));
   const airTier = no => /^NA\d/i.test(String(no || '')) ? 2 : (isAirportLine(no) ? 1 : 0);
+  /** 目的地本身就係機場／口岸／博覽館 → 即使 setting 熄咗機場線，都仍然計（舊有例外） */
+  const destIsAirport = () => /機場|口岸|港珠澳|Airport|博覽館/i.test((dest && dest.name) || '');
 
   function readPrefs() {
     try { prefs = Object.assign({ ...PREF_DEFAULTS }, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); }
@@ -1656,10 +1658,12 @@
     if (!board.size || !alight.size) return { direct: [], transfer: [] };
 
     const night = new Date().getHours() < 5 || new Date().getHours() >= 23;
-    /* 通宵線（N／NA）日頭唔建議；小巴暫唔入轉車方案；機場線（A／E／NA）由 prefs.airportLines 開關 */
+    /* 通宵線（N／NA）日頭唔建議；小巴暫唔入轉車方案；機場線（A／E／NA）由 prefs.airportLines 開關，
+       但「目的地本身就係機場／口岸／博覽館」例外，照計 */
+    const airportOk = prefs.airportLines || destIsAirport();
     const usable = ROUTES.filter(r => r.co !== 'G'
       && (night || !/^NA?\d/i.test(r.r))
-      && (prefs.airportLines || !isAirportLine(r.r)));
+      && (airportOk || !isAirportLine(r.r)));
 
     const out = [];
     for (const r of usable) {
@@ -2400,7 +2404,7 @@
         ${row('groupDirs', '同一路線合併', '同一路線嘅唔同方向／站合併成一組')}
         ${row('swapTrip', '站名排前', '我嘅班次入面，站名做主行、目的地做副行（熄咗就相反）')}
         ${row('showFare', '顯示車費', '路線頁同旅程卡顯示九巴分段車費（成人八達通上車票價）')}
-        ${row('airportLines', '路線規劃包含機場線', 'A／E／NA（機場、東涌、口岸）線都會計入路線規劃，但排最低：A／E 之後到 NA 通宵線。熄咗就完全唔計')}
+        ${row('airportLines', '路線規劃包含機場線', 'A／E／NA（機場、東涌、口岸）線都會計入路線規劃，但排最低：A／E 之後到 NA 通宵線。熄咗就唔計（目的地本身係機場／口岸例外）')}
         <div class="setrow">
           <div class="grow"><div class="setlabel">設計風格</div>
             <div class="meta">預設＝本來嘅青色圓潤風；Chase＝Chase Blue + Open Sans + 細圓角、hairline 邊框；Wise＝Wise 綠 + Inter</div></div>
