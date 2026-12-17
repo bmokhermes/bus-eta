@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v198';
+  const BUILD = 'v199';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -2339,11 +2339,12 @@
       seenPair.add(key);
       return true;
     });
-    /* 冇實時班次嘅方案唔再全部收埋：放去最底「而家冇班次」區，卡面有紅 badge（最多 6 張，普通線行先）。
+    /* 冇實時班次嘅方案唔再全部收埋：放去最底「而家冇班次」區，卡面有紅 badge（最多 10 張，普通線行先）。
+       排序同 live 卡一致（band＝總時間 2 分鐘一級，再比步行），咁 K53→B15 之類唔會被 est 粗略估算法切走。
        特別線（通宵／賽馬／繁忙時間）唔算冇班次，維持唔顯示。 */
     const seenOff = new Set();
     const off = judged.filter(x => x.live !== true && !x.special)
-      .sort((x, y) => tierKey(x) - tierKey(y) || est(x) - est(y))
+      .sort((x, y) => tierKey(x) - tierKey(y) || band(x) - band(y) || (x.walkIn + x.walkOut) - (y.walkIn + y.walkOut))
       .filter(x => {
         const j = x.j;
         const key = x.kind === 'direct' ? 'd|' + j.r.r : 't|' + j.a.r.r + '|' + j.b.r.r;
@@ -2351,7 +2352,7 @@
         seenOff.add(key);
         return true;
       })
-      .slice(0, 6);
+      .slice(0, 10);
 
     // sections in fastest-first order, so a quicker two-transfer plan isn't buried under a slow one-transfer
     // （機場線行先嘅 section 排最後：先比 section 內最低 tier，再比最快時間）
