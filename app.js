@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v182';
+  const BUILD = 'v183';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1906,7 +1906,11 @@
     return cands.length ? Math.max(0, Math.round(cands[0])) : null;
   }
 
+  /** 由 autotick／resume 呼叫：只重算「等車／到達」時間，唔重跑路線規劃（唔再打 Valhalla）。 */
+  let planRefresh = null;
+
   async function renderJourneys(slot, destPt, originPt, originLabel) {
+    planRefresh = null;
     const origin = originPt || geo;
     if (!slot) return;
     if (!origin) { slot.innerHTML = '<div class="notice">開定位先計到由你位置出發嘅路線。</div>'; return; }
@@ -2296,6 +2300,25 @@
         cards.forEach(c => list.appendChild(c));
       });
     });
+
+    /* 只重算班次（ETA）——上車站、步行、車程一律照舊，只重畫「等 N 分／HH:MM 到」。
+       唔重新排序：卡片位置一路跳會睇唔到。 */
+    planRefresh = async () => {
+      const cards = [...slot.querySelectorAll('.jcard')].filter(c => c._state && c.isConnected);
+      if (!cards.length) return false;
+      rowsCache.clear(); jsonCache.clear();
+      await Promise.all(cards.map(async card => {
+        const st = card._state;
+        try {
+          const nx = await judge({ kind: st.x.kind, j: st.x.j });
+          if (!card.isConnected) return;
+          st.x.a = nx.a; st.x.b = nx.b; st.x.c = nx.c;
+          paint(card, st.x, st.bad);
+        } catch { /* 一張卡失敗唔影響其他 */ }
+      }));
+      stamp();
+      return true;
+    };
   }
 
   const gmapWalk = (a, b) =>
@@ -4049,9 +4072,31 @@
       if (document.hidden) return;
       const { kind, key } = parseHash();
       if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) loadGroupRows(g); }
+      else if ((location.hash || '').startsWith('#/dest')) { if (planRefresh) planRefresh(); }
       else if (!(location.hash || '').startsWith('#/search')) { groupCache.clear(); refreshAll(); }
     }, REFRESH_MS);
   }
+
+  /* 由背景／鎖屏／bfcache 返嚟：即刻抓一次新班次，唔等 15 秒 tick。
+     以前冇呢個 handler，OS 凍結過 timer 之後畫面可以一路停喺離開前嗰手數，要手動撳更新。 */
+  let lastResume = 0;
+  async function onResume() {
+    if (document.hidden) return;
+    if (Date.now() - lastResume < 5000) return;        // 連環 focus／visibility 只算一次
+    lastResume = Date.now();
+    groupCache.clear(); jsonCache.clear(); rowsCache.clear();
+    const h = location.hash || '#/saved';
+    const { kind, key } = parseHash();
+    try {
+      if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) await loadGroupRows(g); }
+      else if (kind === 'route') { durCache.clear(); route(); }
+      else if (h.startsWith('#/dest')) { if (planRefresh) await planRefresh(); }
+      else if (!h.startsWith('#/search')) await refreshAll();
+    } catch { /* 一次失敗唔好影響畫面 */ }
+  }
+  addEventListener('visibilitychange', () => { if (!document.hidden) onResume(); });
+  addEventListener('pageshow', e => { if (e.persisted) onResume(); });
+  addEventListener('focus', () => onResume());
 
   async function boot() {
     addEventListener('online', () => online(true));
