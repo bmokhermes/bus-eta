@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v184';
+  const BUILD = 'v185';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3602,14 +3602,15 @@
       const row = $view.querySelector(`.statichit[data-row="${jump.dataset.jump}"]`);
       if (!row) return;
       /* scrollIntoView 喺呢個版面會停喺半路（實測只到 210px），所以自己計目標位置：
-         站行頂 - 160px，留返路線卡同 tabbar 嘅位 */
+         站行頂 - 頂部固定區高度（冇凍結就照舊 160px） */
       const max = document.documentElement.scrollHeight - window.innerHeight;
-      const y = row.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - 160;
+      const y = row.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - p4TopOffset();
       /* behavior:'smooth' 喺部分 WebView／headless 完全冇效（實測唔動），所以即時跳，靠高亮話畀用戶知跳咗去邊 */
       window.scrollTo({ top: Math.max(0, Math.min(y, max)), behavior: 'auto' });
       row.classList.add('flash');
       setTimeout(() => row.classList.remove('flash'), 5000);
     };
+    applyP4Sticky(r, nearIdx);
     fillDurations(r, here, my);
     if (nearIdx >= 0) fillNearChips(r, nearIdx);
     fareFor(r).then(fares => {
@@ -3724,17 +3725,71 @@
 
   /** 最近站嘅即時班次 —— 同「我的班次」用同一套 chips（即將／5 分／11 分）。 */
   async function fillNearChips(r, n) {
-    const el = document.getElementById('njchips');
-    if (!el) return;
-    el.innerHTML = '<span class="eta none">…</span>';
+    /* 沙盒 ?stick=c 嘅精簡 bar 都要同一份班次（#mbchips 存在時一齊填） */
+    const els = [document.getElementById('njchips'), document.getElementById('mbchips')].filter(Boolean);
+    if (!els.length) return;
+    els.forEach(el => { el.innerHTML = '<span class="eta none">…</span>'; });
     try {
       /* 同「我的班次」完全一樣嘅來源：睇呢個站所有路線嘅到站，揀返自己嗰條 */
       const i = r.p[n];
       const g = clusterGroup(i) || STOP_GROUP[i] || { co: STOPS[i][0], name: STOPS[i][2], members: [i], key: 'one|' + i };
       const rows = await rowsFor(g);
       const row = rows.find(x => x.route === r.r && (x.dir === r.b || !x.dir)) || rows.find(x => x.route === r.r);
-      el.innerHTML = (row && row.etas && row.etas.length) ? chips(row) : '<span class="eta none">—</span>';
-    } catch { el.innerHTML = '<span class="eta none">—</span>'; }
+      const html = (row && row.etas && row.etas.length) ? chips(row) : '<span class="eta none">—</span>';
+      els.forEach(el => { el.innerHTML = html; });
+    } catch { els.forEach(el => { el.innerHTML = '<span class="eta none">—</span>'; }); }
+  }
+
+  /* ---------- P4 頂部凍結（?stick=a|b|c，沙盒評審用；冇 param 就完全唔改版面） ---------- */
+  function p4TopbarPx() {
+    const tb = document.querySelector('.topbar');
+    const h = tb ? Math.round(tb.getBoundingClientRect().height) : 69;
+    document.documentElement.style.setProperty('--topbar-h', h + 'px');
+    return h;
+  }
+
+  /** 站行要顯示喺頂部固定區之下：冇凍結照舊 160px，有凍結就按實際高度計。 */
+  function p4TopOffset() {
+    const stick = document.querySelector('.sticktop') || document.querySelector('.njcard.sticknj');
+    const bar = document.getElementById('minibar');
+    const barOn = !!(bar && bar.classList.contains('on'));
+    if (!stick && !barOn) return 160;
+    const tbh = p4TopbarPx();
+    const h = stick ? stick.getBoundingClientRect().height : bar.getBoundingClientRect().height;
+    return Math.round(tbh + h + 8);
+  }
+
+  function applyP4Sticky(r, nearIdx) {
+    const mode = (new URLSearchParams(location.search).get('stick') || '').toLowerCase();
+    if (!['a', 'b', 'c'].includes(mode)) return;
+    p4TopbarPx();
+    const back = $view.querySelector('.backline');
+    const rt = $view.querySelector('.rtcard');
+    const nj = $view.querySelector('.njcard');
+    if (mode === 'a' && back && rt && nj) {
+      const wrap = document.createElement('div');
+      wrap.className = 'sticktop';
+      back.parentNode.insertBefore(wrap, back);
+      [back, rt, nj].forEach(el => wrap.appendChild(el));
+      return;
+    }
+    if (mode === 'b' && nj) { nj.classList.add('sticknj'); return; }
+    if (mode === 'c' && rt && !document.getElementById('minibar')) {
+      const g = nearIdx >= 0 ? STOP_GROUP[r.p[nearIdx]] : null;
+      const bar = document.createElement('div');
+      bar.className = 'minibar';
+      bar.id = 'minibar';
+      bar.innerHTML = `<span class="badge ${COC[r.co]}">${esc(r.r)}</span>
+        <span class="mb-n">${g ? `最近嘅站 <b>#${nearIdx + 1}</b> · ${esc(g.name)}` : '路線資料'}</span>
+        <span class="mb-e" id="mbchips"></span>`;
+      rt.parentNode.insertBefore(bar, rt);
+      /* 主卡離開畫面（向上捲走）才顯示，捲返上去就收 */
+      const io = new IntersectionObserver(es => {
+        for (const e of es) bar.classList.toggle('on', !e.isIntersecting && e.boundingClientRect.top < 0);
+      }, { threshold: 0 });
+      io.observe(rt);
+      bar.onclick = () => window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }
 
   async function fillDurations(r, here, token) {

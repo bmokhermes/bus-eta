@@ -689,3 +689,31 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
 @media (prefers-reduced-motion: reduce){
   .rtabs .rthumb{transition:none !important}
 }
+
+/* ===== P4 頂部凍結（沙盒評審：?stick=a|b|c；冇 param 完全唔生效） ===== */
+/* --topbar-h 由 JS 量實際高度寫入（含 safe-area-inset-top），唔可以寫死 */
+.sticktop{
+  position:sticky; top:var(--topbar-h,69px); z-index:15;
+  background:var(--bg); padding-bottom:8px;
+  box-shadow:0 10px 14px -12px rgba(16,32,44,.55);
+}
+.njcard.sticknj{
+  position:sticky; top:var(--topbar-h,69px); z-index:15;
+  background:var(--card);
+  box-shadow:0 8px 16px -10px rgba(16,32,44,.5);
+}
+/* 精簡 bar：fixed + translateY 收埋，唔會佔位（隱藏時頂部唔會留空帶） */
+.minibar{
+  position:fixed; left:0; right:0; top:var(--topbar-h,69px); z-index:19;
+  display:flex; align-items:center; gap:8px; padding:8px 14px;
+  background:color-mix(in srgb, var(--card) 94%, transparent);
+  backdrop-filter:saturate(140%) blur(10px);
+  border-bottom:1px solid var(--line);
+  transform:translateY(-104%); opacity:0; pointer-events:none;
+  transition:transform .18s ease, opacity .18s ease;
+}
+.minibar.on{transform:none; opacity:1; pointer-events:auto}
+.minibar .mb-n{font-size:13px; color:var(--ink2); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.minibar .mb-n b{color:var(--ink); font-variant-numeric:tabular-nums}
+.minibar .mb-e{margin-left:auto; display:flex; gap:6px; align-items:baseline; white-space:nowrap}
+@media (prefers-reduced-motion: reduce){ .minibar{transition:none} }
