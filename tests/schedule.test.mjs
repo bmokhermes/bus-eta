@@ -102,7 +102,7 @@ test('forDir() picks the variant matching the travel direction', () => {
 test('label() renders a second service window (962 回程 06:00–08:35、18:30–19:10)', () => {
   const e = { wk: [360, 515, 20, 20, 25, 1110, 1150] };
   assert.equal(Sched.label(e, 'wk'), '平日 06:00–08:35、18:30–19:10 · 約 20 分鐘');
-  assert.deepEqual(Sched.tags(e, 'wk'), ['繁忙時間']);
+  assert.deepEqual(Sched.tags(e, 'wk'), ['繁忙時間', '只限平日']);   // fixture 只有平日
 });
 
 test('forDir() prefers the b field (coordinate-assigned direction) over names', () => {
