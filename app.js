@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v192';
+  const BUILD = 'v193';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -28,11 +28,12 @@
   let saved = [], geo = null, geoAt = 0, posErr = false, timer = null, seq = 0;
   let PLACES = null, placesLoading = null, STOP_NAMES = [], STOP_PTS = [];
   const GMB_BY_ID = new Map();          // "route_id|route_seq" → route key（小巴 ETA 只回 id）
-  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, skin: 'default' };
+  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, skin: 'default', airportLines: true };
   let prefs = { ...PREF_DEFAULTS };
-  // 機場／口岸線只可以做「目的地本身就係機場／口岸」嘅方案，唔可以做中途轉車程
+  /** 機場／口岸線（A／E／NA）：由 prefs.airportLines 開關決定入唔入路線規劃。
+   *  入嘅時候排最低：普通線（0）→ A／E（1）→ NA 通宵（2）。 */
   const isAirportLine = no => /^(A|E|NA)\d/i.test(String(no || '')) || /機場|口岸|港珠澳/.test(String(no || ''));
-  const destIsAirport = () => /機場|口岸|港珠澳|Airport|博覽館/i.test((dest && dest.name) || '');
+  const airTier = no => /^NA\d/i.test(String(no || '')) ? 2 : (isAirportLine(no) ? 1 : 0);
 
   function readPrefs() {
     try { prefs = Object.assign({ ...PREF_DEFAULTS }, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); }
@@ -1655,7 +1656,10 @@
     if (!board.size || !alight.size) return { direct: [], transfer: [] };
 
     const night = new Date().getHours() < 5 || new Date().getHours() >= 23;
-    const usable = ROUTES.filter(r => r.co !== 'G' && (night || !/^N\d/i.test(r.r)));   // 通宵線唔好日頭建議；小巴暫唔入轉車方案
+    /* 通宵線（N／NA）日頭唔建議；小巴暫唔入轉車方案；機場線（A／E／NA）由 prefs.airportLines 開關 */
+    const usable = ROUTES.filter(r => r.co !== 'G'
+      && (night || !/^NA?\d/i.test(r.r))
+      && (prefs.airportLines || !isAirportLine(r.r)));
 
     const out = [];
     for (const r of usable) {
@@ -1677,12 +1681,16 @@
       out.push({ r, b, a, bo, al, walk: bo.w.m + al.w.m, ride: a - b });
     }
     out.sort((x, y) => x.walk - y.walk || x.ride - y.ride);
+    /* 普通線最多 6 個組合；機場線（A／E／NA）另外再收最多 3 個，唔會霸走普通線嘅位 */
     const seen = new Set(), uniq = [];
+    let nNorm = 0, nAir = 0;
     for (const j of out) {
       const k = `${j.r.r}|${j.bo.g.key}|${j.al.g.key}`;
       if (seen.has(k)) continue;
+      if (airTier(j.r.r)) { if (nAir >= 3) continue; nAir++; }
+      else { if (nNorm >= 6) continue; nNorm++; }
       seen.add(k); uniq.push(j);
-      if (uniq.length === 6) break;
+      if (nNorm >= 6 && nAir >= 3) break;
     }
 
     /* ---- one interchange: A → transfer stop → B ---- */
@@ -1745,13 +1753,16 @@
       }
     }
     two.sort((x, y) => x.score - y.score);
+    /* 轉車：普通最多 24 個組合；機場線（任何一程 A／E／NA）另外收最多 4 個，唔會霸走普通線嘅位 */
     const seenT = new Set(), transfer = [];
+    let tNorm = 0, tAir = 0;
     for (const j of two) {
-      if (isAirportLine(j.b.r.r) && !destIsAirport()) continue;
       const k = `${j.a.r.r}|${j.b.r.r}`;
       if (seenT.has(k)) continue;
+      if (airTier(j.a.r.r) || airTier(j.b.r.r)) { if (tAir >= 4) continue; tAir++; }
+      else { if (tNorm >= 24) continue; tNorm++; }
       seenT.add(k); transfer.push(j);
-      if (transfer.length === 24) break;
+      if (tNorm >= 24 && tAir >= 4) break;
     }
 
     /* how far you actually walk between the two platforms at the interchange —
@@ -2015,10 +2026,11 @@
         : x.kind === 'transfer' ? [j.a.r, j.b.r]
         : [j.a.r, j.mid.r, j.b.r];
       const special = legKinds.some(r => routeKind(r).k !== 'regular');
+      const air = Math.max(...legKinds.map(r => airTier(r.r)));   // 0 普通 · 1 A／E · 2 NA（最低優先）
       if (x.kind === 'triple') {
         const live = !special && a.ok === true && b && b.ok === true && c && c.ok === true;
         return {
-          ...x, live, a, b, c,
+          ...x, live, a, b, c, air, special,
           wIn: j.a.bo.w, wOut: j.b.al.w,
           walkIn: walkMin(j.a.bo.w), walkOut: walkMin(j.b.al.w),
           tWalkM: walkMin({ m: (j.w1 || 0) + (j.w2 || 0) }),
@@ -2040,7 +2052,7 @@
       const rideA = x.kind === 'direct' ? rideEstimate(j.r, j.b, j.a) : rideEstimate(j.a.r, j.a.bi, j.a.n);
       const rideB = x.kind === 'direct' ? 0 : rideEstimate(j.b.r, j.b.n, j.b.ai);
       return {
-        ...x, live, a, b,
+        ...x, live, a, b, air, special,
         walkIn: walkMin(wIn), walkOut: walkMin(wOut), wIn, wOut,
         tWalkM: x.kind === 'direct' ? 0 : walkMin(j.tWalk),
         rideA, rideB,
@@ -2133,23 +2145,28 @@
         : `到站後約等 ${m.waitA} 分鐘${(x.a && x.a.sched) ? '（按班次表）' : ''}`);
       const walk = (at, w, extra) => step(at, markDot, `步行：${fmtDist(w ? w.m : 0)}`,
         `${walkTimeText(w)}${extra ? ' · ' + extra : ''}`);
+      /* 任何一程冇實時班次（冇 live ETA、又冇班次表 fallback）→ 喺該程路線 badge 隔籬加紅 badge */
+      const noLive = '<span class="offtag sm">暫無班次</span>';
+      const legA = (x.a && (x.a.ok === true || x.a.ok === 'sched')) ? '' : noLive;
+      const legB = (x.b && x.b.ok === true) ? '' : noLive;
+      const legC = (x.c && x.c.ok === true) ? '' : noLive;
 
       if (x.kind === 'direct') {
         parts.push(walk(0, x.wIn));
-        parts.push(step(m.boardAt, markBadge(j.r), `上車：${esc(j.bo.g.name)}${kindTag(j.r)}`, waitA));
+        parts.push(step(m.boardAt, markBadge(j.r), `上車：${esc(j.bo.g.name)}${kindTag(j.r)}${legA}`, waitA));
         parts.push(step(m.alightAt, markDot, `落車：${esc(STOPS[j.r.p[j.a]][2])}`,
           `車程約 <b data-ride="a">${x.rideA}</b> 分鐘`));
         parts.push(step(m.destAt, markDot, `到達：再行 ${fmtDist(x.wOut ? x.wOut.m : 0)}`, walkTimeText(x.wOut)));
       } else if (x.kind === 'triple') {
         const wait = (v, est) => v == null ? '班次未確認' : `到站後約等 ${v} 分鐘${est ? '（按班距估）' : ''}`;
         parts.push(walk(0, x.wIn));
-        parts.push(step(m.boardAt, markBadge(j.a.r), `上車：${esc(j.a.bo.g.name)}${kindTag(j.a.r)}`, wait(m.waitA)));
+        parts.push(step(m.boardAt, markBadge(j.a.r), `上車：${esc(j.a.bo.g.name)}${kindTag(j.a.r)}${legA}`, wait(m.waitA)));
         parts.push(step(m.alightAt, markDot, `落車：${esc(STOPS[j.sA][2])}`, `車程約 <b data-ride="a">${x.rideA}</b> 分鐘`));
         parts.push(step(m.alightAt, markDot, `轉車：行 ${fmtDist(x.w1)}（去下一月台）`, x.tW1 ? `約 ${x.tW1} 分鐘` : ''));
-        parts.push(step(m.boardM, markBadge(j.mid.r), `上車：${esc(STOPS[j.sC1][2])}${kindTag(j.mid.r)}`, wait(m.waitM, m.estM)));
+        parts.push(step(m.boardM, markBadge(j.mid.r), `上車：${esc(STOPS[j.sC1][2])}${kindTag(j.mid.r)}${legB}`, wait(m.waitM, m.estM)));
         parts.push(step(m.alightM, markDot, `落車：${esc(STOPS[j.sC2][2])}`, `車程約 <b data-ride="m">${x.rideM}</b> 分鐘`));
         parts.push(step(m.alightM, markDot, `轉車：行 ${fmtDist(x.w2)}（去下一月台）`, x.tW2 ? `約 ${x.tW2} 分鐘` : ''));
-        parts.push(step(m.boardB, markBadge(j.b.r), `上車：${esc(STOPS[j.sB][2])}${kindTag(j.b.r)}`, wait(m.waitB, m.estB)));
+        parts.push(step(m.boardB, markBadge(j.b.r), `上車：${esc(STOPS[j.sB][2])}${kindTag(j.b.r)}${legC}`, wait(m.waitB, m.estB)));
         parts.push(step(m.alightB, markDot, `落車：${esc(STOPS[j.b.r.p[j.b.ai]][2])}`, `車程約 <b data-ride="c">${x.rideB}</b> 分鐘`));
         parts.push(step(m.destAt, markDot, `到達：再行 ${fmtDist(x.wOut ? x.wOut.m : 0)}`, walkTimeText(x.wOut)));
       } else {
@@ -2161,12 +2178,12 @@
           : `到站後約等 ${m.waitB} 分鐘${m.waitBEst ? '（按班距估）' : ''}`);
 
         parts.push(walk(0, x.wIn));
-        parts.push(step(m.boardAt, markBadge(j.a.r), `上車：${esc(j.a.bo.g.name)}${kindTag(j.a.r)}`, waitA));
+        parts.push(step(m.boardAt, markBadge(j.a.r), `上車：${esc(j.a.bo.g.name)}${kindTag(j.a.r)}${legA}`, waitA));
         parts.push(step(m.alightAt, markDot, `落車：${esc(offName)}`, `車程約 <b data-ride="a">${x.rideA}</b> 分鐘`));
         parts.push(step(m.alightAt, markDot,
           sameStop ? tTitle : `轉車：行 ${fmtDist(j.tWalk.m)}（去下一月台）`,
           sameStop ? '' : walkTimeText(j.tWalk)));
-        parts.push(step(m.alightAt + x.tWalkM + (m.waitB ?? 0), markBadge(j.b.r), `上車：${esc(boardName)}`, waitB));
+        parts.push(step(m.alightAt + x.tWalkM + (m.waitB ?? 0), markBadge(j.b.r), `上車：${esc(boardName)}${legB}`, waitB));
         parts.push(step(m.alightB, markDot, `落車：${esc(STOPS[j.b.r.p[j.b.ai]][2])}`,
           `車程約 <b data-ride="b">${x.rideB}</b> 分鐘`));
         parts.push(step(m.destAt, markDot, `到達：再行 ${fmtDist(x.wOut ? x.wOut.m : 0)}`, walkTimeText(x.wOut)));
@@ -2176,6 +2193,8 @@
 
     const paint = (card, x, bad) => {
       const m = measure(x);
+      card.dataset.min = String(m.total);   // 真實車程返嚟後重排用（唔使 parse 卡面字）
+      card.dataset.tier = String(x.air || 0);
       const stepsEl = card.querySelector('.jsteps');
       if (stepsEl) stepsEl.innerHTML = stepsFor(x, m, bad);
       const big = card.querySelector('.jbig');
@@ -2224,8 +2243,10 @@
 
     // 時間差 ≤2 分鐘當平手，改比較總步行距離（避免為快 1 分鐘行多 400 米）
     const band = x => Math.round(measure(x).total / 2);
+    /* 機場線（A／E／NA）排最低：普通(0) → A／E(1) → NA(2)；同級先按時間、再按步行 */
+    const tierKey = x => (x.air || 0);
     const onRaw = judged.filter(x => x.live === true)
-      .sort((x, y) => band(x) - band(y) || (x.walkIn + x.walkOut) - (y.walkIn + y.walkOut));
+      .sort((x, y) => tierKey(x) - tierKey(y) || band(x) - band(y) || (x.walkIn + x.walkOut) - (y.walkIn + y.walkOut));
     const seenPair = new Set();
     const on = onRaw.filter(x => {
       const j = x.j;
@@ -2234,23 +2255,41 @@
       seenPair.add(key);
       return true;
     });
-    const off = [];                                   // 唔顯示而家冇班次嘅方案
+    /* 冇實時班次嘅方案唔再全部收埋：放去最底「而家冇班次」區，卡面有紅 badge（最多 6 張，普通線行先）。
+       特別線（通宵／賽馬／繁忙時間）唔算冇班次，維持唔顯示。 */
+    const seenOff = new Set();
+    const off = judged.filter(x => x.live !== true && !x.special)
+      .sort((x, y) => tierKey(x) - tierKey(y) || est(x) - est(y))
+      .filter(x => {
+        const j = x.j;
+        const key = x.kind === 'direct' ? 'd|' + j.r.r : 't|' + j.a.r.r + '|' + j.b.r.r;
+        if (seenOff.has(key) || seenPair.has(key)) return false;
+        seenOff.add(key);
+        return true;
+      })
+      .slice(0, 6);
 
     // sections in fastest-first order, so a quicker two-transfer plan isn't buried under a slow one-transfer
+    // （機場線行先嘅 section 排最後：先比 section 內最低 tier，再比最快時間）
     const SECS = [
       { kind: 'direct', label: '一程車', id: 'jlist-direct', base: 0 },
       { kind: 'transfer', label: '轉一次車', id: 'jlist-transfer', base: 100 },
       { kind: 'triple', label: '轉兩次車', id: 'jlist-triple', base: 300 },
     ].map(sec => {
       const rows = on.filter(x => x.kind === sec.kind);
-      return { ...sec, rows, best: rows.length ? Math.min(...rows.map(x => measure(x).total)) : Infinity };
-    }).filter(sec => sec.rows.length).sort((a, b) => a.best - b.best);
+      return { ...sec, rows, best: rows.length ? Math.min(...rows.map(x => measure(x).total)) : Infinity,
+        tier: rows.length ? Math.min(...rows.map(tierKey)) : 9 };
+    }).filter(sec => sec.rows.length).sort((a, b) => a.tier - b.tier || a.best - b.best);
     let html = '';
     for (const sec of SECS) {
       html += `<div class="sec-title big">${sec.label}</div><div class="jlist" id="${sec.id}">`
         + sec.rows.map((x, i) => skeleton(x, false, sec.base + i)).join('') + '</div>';
     }
-    if (!on.length) html += '<div class="notice">而家冇任何現成班次；等一陣再撳更新，或者用「附近」睇其他路線。</div>';
+    if (off.length) {
+      html += '<div class="sec-title big">而家冇班次</div><div class="jlist" id="jlist-off">'
+        + off.map((x, i) => skeleton(x, true, 200 + i)).join('') + '</div>';
+    }
+    if (!on.length && !off.length) html += '<div class="notice">而家冇任何現成班次；等一陣再撳更新，或者用「附近」睇其他路線。</div>';
     slot.innerHTML = html;
 
     const all = [...on.filter(x => x.kind === 'direct'), ...on.filter(x => x.kind === 'transfer'), ...off];
@@ -2311,11 +2350,13 @@
     })());
 
     // once real ride times are in, sort every list by the final total (shortest first)
+    // 機場線（tier 1／2）永遠排喺非機場線之後
     Promise.allSettled(jobs).then(() => {
       slot.querySelectorAll('.jlist').forEach(list => {
         const cards = [...list.querySelectorAll('.jcard')];
-        const mins = c => parseInt((c.querySelector('.jbig') || {}).textContent || '0', 10) || 0;
-        cards.sort((a, b) => mins(a) - mins(b));
+        const mins = c => Number(c.dataset.min) || 1e9;
+        const tr = c => Number(c.dataset.tier) || 0;
+        cards.sort((a, b) => tr(a) - tr(b) || mins(a) - mins(b));
         cards.forEach(c => list.appendChild(c));
       });
     });
@@ -2359,6 +2400,7 @@
         ${row('groupDirs', '同一路線合併', '同一路線嘅唔同方向／站合併成一組')}
         ${row('swapTrip', '站名排前', '我嘅班次入面，站名做主行、目的地做副行（熄咗就相反）')}
         ${row('showFare', '顯示車費', '路線頁同旅程卡顯示九巴分段車費（成人八達通上車票價）')}
+        ${row('airportLines', '路線規劃包含機場線', 'A／E／NA（機場、東涌、口岸）線都會計入路線規劃，但排最低：A／E 之後到 NA 通宵線。熄咗就完全唔計')}
         <div class="setrow">
           <div class="grow"><div class="setlabel">設計風格</div>
             <div class="meta">預設＝本來嘅青色圓潤風；Chase＝Chase Blue + Open Sans + 細圓角、hairline 邊框；Wise＝Wise 綠 + Inter</div></div>
