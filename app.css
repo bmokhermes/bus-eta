@@ -705,7 +705,7 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
 .refbtn .spin-target svg{width:28px; height:28px}   /* 圓箭嘴放大（原本 23px） */
 .nextup{
   position:absolute; inset:0; display:grid; place-items:center;
-  font-size:9px; font-weight:500; line-height:1; color:var(--ink2);
+  font-size:8px; font-weight:500; line-height:1; color:var(--ink2);
   font-variant-numeric:tabular-nums; pointer-events:none;
 }
 .wx .wxtemp{margin-left:6px}
