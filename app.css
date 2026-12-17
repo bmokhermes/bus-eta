@@ -700,11 +700,12 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
   box-shadow:0 10px 14px -12px rgba(16,32,44,.55);
 }
 
-/* ===== ⟳ 掣：圓箭嘴下面、掣框入面 ＝ 下次自動更新倒數（JS 每秒更新 nextTickAt） ===== */
-.refbtn{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px}
+/* ===== ⟳ 掣：倒數放喺圓箭嘴正中間（JS 每秒更新 nextTickAt） ===== */
+.refbtn{position:relative; display:grid; place-items:center; padding:0}
 .nextup{
-  font-size:9px; line-height:1; letter-spacing:.2px; color:var(--ink2);
-  font-variant-numeric:tabular-nums; opacity:.85; pointer-events:none;
+  position:absolute; inset:0; display:grid; place-items:center;
+  font-size:9px; font-weight:700; line-height:1; color:var(--ink);
+  font-variant-numeric:tabular-nums; pointer-events:none;
 }
 .wx .wxtemp{margin-left:6px}
 

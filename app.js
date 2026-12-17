@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v188';
+  const BUILD = 'v189';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -4143,7 +4143,7 @@
     const paint = () => {
       if (!nextTickAt) return;
       const s = Math.max(0, Math.ceil((nextTickAt - Date.now()) / 1000));
-      const txt = s + 's';
+      const txt = String(s);                        // 圓箭嘴內只夠位放數字（"12s" 15px 寬，圈內只有 ~13px）
       if (el.textContent !== txt) el.textContent = txt;
       el.title = '下次自動更新 ' + new Date(nextTickAt).toLocaleTimeString('zh-HK', { hour12: false });
     };
