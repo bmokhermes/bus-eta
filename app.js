@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v187';
+  const BUILD = 'v188';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -891,7 +891,7 @@
     const code = d.icon && d.icon[0];
     const warn = (d.warningMessage || []).filter(Boolean)[0] || '';
     el.innerHTML = `<span class="wxi">${WX_ICON[code] || '☁'}</span>`
-      + `<b>${esc(t.place || want)} ${t.value != null ? t.value + '°C' : '—'}</b>`
+      + `<b>${esc(t.place || want)}<span class="wxtemp">${t.value != null ? t.value + '°C' : '—'}</span></b>`
       + '<span class="wxrange" id="wxrange"></span>'
       + `<span class="wxdesc">${WX_DESC[code] || ''}${h.value != null ? ' · 濕度 ' + h.value + '%' : ''}</span>`
       + (warn ? `<span class="warnchip">⚠ ${esc(warn)}</span>` : '')
@@ -1237,7 +1237,7 @@
       <div class="card">
         <div class="card-h">
           <div class="grow">
-            <h2 class="stopname ${COC[g.co] || ''}">${esc(g.name)}<span class="dirchip" id="dirchip" hidden></span>${mapBtn(g)}</h2>
+            <h2>${esc(g.name)}<span class="dirchip" id="dirchip" hidden></span>${mapBtn(g)}</h2>
             <div class="meta">${esc(g.nameEn)}${g.members.length > 1 ? ' · ' + g.members.length + ' 個月台' : ''}${d != null ? ' · ' + fmtDist(d) : ''}</div>
             ${stopIdsHtml(g)}
           </div>
@@ -3199,7 +3199,7 @@
     const stopRow = o.extra || (stop
       ? `<div class="marks"><div class="mk brow">
           <span class="mkrole">${stop.role}</span>
-          <span class="bname coname ${COC[r.co]}" title="${esc(stop.name)}">${esc(stop.name)}${stop.g ? dirTag(stop.g) : ''}</span>
+          <span class="bname" title="${esc(stop.name)}">${esc(stop.name)}${stop.g ? dirTag(stop.g) : ''}</span>
           <span class="bnum">${stop.m != null ? `<span class="bmet">${fmtDist(stop.m)}</span>` : ''}${walk ? `<span class="bsep"> · </span><span class="bunit">${walk} 分鐘</span>` : ''}</span>
         </div></div>`
       : '');
@@ -3281,7 +3281,7 @@
       const d = groupDist(g);
       return `<button class="hit" data-g="${esc(g.key)}">
           <span class="co ${COC[g.co]}">${CO[g.co]}</span>
-          <span class="t"><div class="n coname ${COC[g.co]}">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
+          <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
           ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
         </button>`;
     };
@@ -3308,7 +3308,7 @@
             const label = stopMap.size === 1 ? '途經' : role;
             return `<div class="mk brow">
               <span class="mkrole">${label}</span>
-              <span class="bname coname ${COC[r.co]}">${esc(g.name)}${dirTag(g)} <span class="seq">#${n + 1}</span></span>
+              <span class="bname">${esc(g.name)}${dirTag(g)} <span class="seq">#${n + 1}</span></span>
               <span class="bnum">${label === '上車' && dm != null ? `<span class="bmet">${fmtDist(dm)}</span>` : ''}${label === '上車' && dm != null && dm <= 1500 ? `<span class="bsep"> · </span><span class="bunit">${walkEst(dm)} 分鐘</span>` : ''}</span>
             </div>`;
           }).join('');
@@ -3456,7 +3456,7 @@
         const d = groupDist(g);
         return `<button class="hit" data-g="${esc(g.key)}">
             <span class="co ${COC[g.co]}">${CO[g.co]}</span>
-            <span class="t"><div class="n coname ${COC[g.co]}">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
+            <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
             ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
           </button>`;
       }).join('')}</div>` : '';

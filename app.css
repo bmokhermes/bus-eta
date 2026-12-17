@@ -700,35 +700,14 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
   box-shadow:0 10px 14px -12px rgba(16,32,44,.55);
 }
 
-/* ===== ⟳ 掣下面：下次自動更新倒數（JS 每秒更新 nextTickAt） ===== */
-.refwrap{position:relative; display:flex; align-items:center}
+/* ===== ⟳ 掣：圓箭嘴下面、掣框入面 ＝ 下次自動更新倒數（JS 每秒更新 nextTickAt） ===== */
+.refbtn{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px}
 .nextup{
-  position:absolute; left:0; right:0; bottom:-9px; text-align:center;
   font-size:9px; line-height:1; letter-spacing:.2px; color:var(--ink2);
-  font-variant-numeric:tabular-nums; opacity:.9; pointer-events:none;
+  font-variant-numeric:tabular-nums; opacity:.85; pointer-events:none;
 }
-
-/* ===== 站名左邊 2px 公司色（九巴紅／城巴黃／小巴綠／嶼巴藍） ===== */
-.coname.kmb, .stopname.kmb{--co:#e2231a}
-.coname.ctb, .stopname.ctb{--co:#f0b400}
-.coname.gmb, .stopname.gmb{--co:#0a8f5b}
-.coname.nlb, .stopname.nlb{--co:#2b59a8}
-.coname::before{
-  content:''; display:inline-block; width:2px; height:.92em; border-radius:1px;
-  background:var(--co,#9aa7b2); margin-right:6px; vertical-align:-1px;
-}
-/* P3 站頁標題：直線跨整個標題高度，唔會推歪下面嘅 meta */
-.stopname{position:relative; padding-left:11px}
-.stopname::before{
-  content:''; position:absolute; left:0; top:.12em; bottom:.12em; width:2px;
-  border-radius:1px; background:var(--co,#9aa7b2);
-}
+.wx .wxtemp{margin-left:6px}
 
 /* ===== P4 ⇄ 轉方向：箭嘴放大（文字保持 12px） ===== */
 .dirswap .dsa{font-size:16px; line-height:1; margin-right:2px; vertical-align:-1px}
 
-/* ===== 最快一班放大 1.2 倍（「—」唔算） ===== */
-.etas > .eta:first-child:not(.none),
-.jetas > .eta:first-child:not(.none){font-size:19.2px; min-width:41px}
-.etas > .eta:first-child:not(.none) small,
-.jetas > .eta:first-child:not(.none) small{font-size:12.5px}
