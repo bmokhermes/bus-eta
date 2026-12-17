@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v185';
+  const BUILD = 'v186';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3610,7 +3610,7 @@
       row.classList.add('flash');
       setTimeout(() => row.classList.remove('flash'), 5000);
     };
-    applyP4Sticky(r, nearIdx);
+    applyP4StickyTop();
     fillDurations(r, here, my);
     if (nearIdx >= 0) fillNearChips(r, nearIdx);
     fareFor(r).then(fares => {
@@ -3725,22 +3725,20 @@
 
   /** 最近站嘅即時班次 —— 同「我的班次」用同一套 chips（即將／5 分／11 分）。 */
   async function fillNearChips(r, n) {
-    /* 沙盒 ?stick=c 嘅精簡 bar 都要同一份班次（#mbchips 存在時一齊填） */
-    const els = [document.getElementById('njchips'), document.getElementById('mbchips')].filter(Boolean);
-    if (!els.length) return;
-    els.forEach(el => { el.innerHTML = '<span class="eta none">…</span>'; });
+    const el = document.getElementById('njchips');
+    if (!el) return;
+    el.innerHTML = '<span class="eta none">…</span>';
     try {
       /* 同「我的班次」完全一樣嘅來源：睇呢個站所有路線嘅到站，揀返自己嗰條 */
       const i = r.p[n];
       const g = clusterGroup(i) || STOP_GROUP[i] || { co: STOPS[i][0], name: STOPS[i][2], members: [i], key: 'one|' + i };
       const rows = await rowsFor(g);
       const row = rows.find(x => x.route === r.r && (x.dir === r.b || !x.dir)) || rows.find(x => x.route === r.r);
-      const html = (row && row.etas && row.etas.length) ? chips(row) : '<span class="eta none">—</span>';
-      els.forEach(el => { el.innerHTML = html; });
-    } catch { els.forEach(el => { el.innerHTML = '<span class="eta none">—</span>'; }); }
+      el.innerHTML = (row && row.etas && row.etas.length) ? chips(row) : '<span class="eta none">—</span>';
+    } catch { el.innerHTML = '<span class="eta none">—</span>'; }
   }
 
-  /* ---------- P4 頂部凍結（?stick=a|b|c，沙盒評審用；冇 param 就完全唔改版面） ---------- */
+  /* ---------- P4 頂部凍結 ---------- */
   function p4TopbarPx() {
     const tb = document.querySelector('.topbar');
     const h = tb ? Math.round(tb.getBoundingClientRect().height) : 69;
@@ -3750,46 +3748,22 @@
 
   /** 站行要顯示喺頂部固定區之下：冇凍結照舊 160px，有凍結就按實際高度計。 */
   function p4TopOffset() {
-    const stick = document.querySelector('.sticktop') || document.querySelector('.njcard.sticknj');
-    const bar = document.getElementById('minibar');
-    const barOn = !!(bar && bar.classList.contains('on'));
-    if (!stick && !barOn) return 160;
-    const tbh = p4TopbarPx();
-    const h = stick ? stick.getBoundingClientRect().height : bar.getBoundingClientRect().height;
-    return Math.round(tbh + h + 8);
+    const stick = document.querySelector('.sticktop');
+    if (!stick) return 160;
+    return Math.round(p4TopbarPx() + stick.getBoundingClientRect().height + 8);
   }
 
-  function applyP4Sticky(r, nearIdx) {
-    const mode = (new URLSearchParams(location.search).get('stick') || '').toLowerCase();
-    if (!['a', 'b', 'c'].includes(mode)) return;
+  /** P4：返回列＋路線卡＋最近站捷徑卡一齊凍結喺頂 bar 下面，站列自己捲。 */
+  function applyP4StickyTop() {
     p4TopbarPx();
     const back = $view.querySelector('.backline');
     const rt = $view.querySelector('.rtcard');
     const nj = $view.querySelector('.njcard');
-    if (mode === 'a' && back && rt && nj) {
-      const wrap = document.createElement('div');
-      wrap.className = 'sticktop';
-      back.parentNode.insertBefore(wrap, back);
-      [back, rt, nj].forEach(el => wrap.appendChild(el));
-      return;
-    }
-    if (mode === 'b' && nj) { nj.classList.add('sticknj'); return; }
-    if (mode === 'c' && rt && !document.getElementById('minibar')) {
-      const g = nearIdx >= 0 ? STOP_GROUP[r.p[nearIdx]] : null;
-      const bar = document.createElement('div');
-      bar.className = 'minibar';
-      bar.id = 'minibar';
-      bar.innerHTML = `<span class="badge ${COC[r.co]}">${esc(r.r)}</span>
-        <span class="mb-n">${g ? `最近嘅站 <b>#${nearIdx + 1}</b> · ${esc(g.name)}` : '路線資料'}</span>
-        <span class="mb-e" id="mbchips"></span>`;
-      rt.parentNode.insertBefore(bar, rt);
-      /* 主卡離開畫面（向上捲走）才顯示，捲返上去就收 */
-      const io = new IntersectionObserver(es => {
-        for (const e of es) bar.classList.toggle('on', !e.isIntersecting && e.boundingClientRect.top < 0);
-      }, { threshold: 0 });
-      io.observe(rt);
-      bar.onclick = () => window.scrollTo({ top: 0, behavior: 'auto' });
-    }
+    if (!back || !rt || !nj) return;                 // 冇定位＝冇捷徑卡，唔使凍結
+    const wrap = document.createElement('div');
+    wrap.className = 'sticktop';
+    back.parentNode.insertBefore(wrap, back);
+    [back, rt, nj].forEach(el => wrap.appendChild(el));
   }
 
   async function fillDurations(r, here, token) {
