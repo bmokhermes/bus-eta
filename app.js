@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v195';
+  const BUILD = 'v196';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -168,6 +168,7 @@
     }
   }
 
+  let extrasReady = false;            // 小巴／嶼巴／港鐵巴士併入完成（cold-start deep link 要等佢）
   let _mtrDone = false;
   async function loadMtr() {
     if (_mtrDone) return false;
@@ -3655,7 +3656,11 @@
   function renderRoute(key, here) {
     const my = seq;                       // stale-response guard: only paint the route still on screen
     const r = ROUTE_BY_KEY.get(key);
-    if (!r) { location.hash = '#/search'; return; }
+    if (!r) {
+      /* 小巴／嶼巴／港鐵巴士喺 boot 之後才背景併入：冷開深層連結時先等一等，唔好即刻跳去搜尋 */
+      if (!extrasReady) { $view.innerHTML = '<div class="empty">載入中…</div>'; return; }
+      location.hash = '#/search'; return;
+    }
     const nearIdx = (() => {
       if (!geo) return -1;
       let best = -1, bd = Infinity;
@@ -4349,7 +4354,8 @@
       /* 綠色專線小巴（data/gmb.json，~1 MB）唔阻塞首屏：畫完先背景抓，併入同一套
          STOPS／ROUTES，再重建分組同重畫。失敗就當冇小巴，唔影響巴士。 */
       Promise.all([loadGmb(), loadNlb(), loadMtr()]).then(() => {
-        if (!STOPS.some(s => s[0] === 'G') && !STOPS.some(s => s[0] === 'N') && !STOPS.some(s => s[0] === 'M')) return;
+        extrasReady = true;
+        if (!STOPS.some(s => s[0] === 'G') && !STOPS.some(s => s[0] === 'N') && !STOPS.some(s => s[0] === 'M')) { route(); return; }
         buildGroups();
         STOP_NAMES = STOPS.map(s => ((s[2] || '') + ' ' + (s[3] || '')).toLowerCase());
         STOP_PTS = STOPS.map(s => [s[4], s[5]]);
@@ -4368,7 +4374,8 @@
         route();
         /* 只有 P1（我的班次）需要呢個補畫；喺其他頁跑只會白白多打一輪 request */
         if ((location.hash || '#/saved').startsWith('#/saved')) refreshAll().catch(() => {});
-      });
+      }).catch(() => { extrasReady = true; });
+      setTimeout(() => { extrasReady = true; }, 15000);   // 網絡死都唔好永遠「載入中…」
     } catch (e) {
       window.__bootErr = String((e && e.stack) || e);
       $view.innerHTML = '<div class="empty"><b>載入失敗</b>請連上網絡再開一次。</div>';
