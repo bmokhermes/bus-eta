@@ -17,7 +17,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v186';
+  const BUILD = 'v187';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -892,10 +892,26 @@
     const warn = (d.warningMessage || []).filter(Boolean)[0] || '';
     el.innerHTML = `<span class="wxi">${WX_ICON[code] || '☁'}</span>`
       + `<b>${esc(t.place || want)} ${t.value != null ? t.value + '°C' : '—'}</b>`
-      + `<span>${WX_DESC[code] || ''}${h.value != null ? ' · 濕度 ' + h.value + '%' : ''}</span>`
+      + '<span class="wxrange" id="wxrange"></span>'
+      + `<span class="wxdesc">${WX_DESC[code] || ''}${h.value != null ? ' · 濕度 ' + h.value + '%' : ''}</span>`
       + (warn ? `<span class="warnchip">⚠ ${esc(warn)}</span>` : '')
       + '<span class="wxchev" aria-hidden="true">›</span>';
     el.title = '香港天文台 ' + (d.updateTime || '') + ' · 撳入去睇九日預報';
+    /* 今日最低／最高：嚟自九日預報第一日（banner 本身只得即時溫度）。
+       未載入就背景抓一次再補返，唔會拖慢 banner 出現。 */
+    const paintRange = f => {
+      const box = el.querySelector('#wxrange');
+      if (!box) return;
+      const day = f && f.d && f.d.days && f.d.days[0];
+      const min = day ? day.min : null, max = day ? day.max : null;
+      if (min == null && max == null) { box.textContent = ''; return; }
+      box.textContent = (min != null && max != null) ? `${min}–${max}°C`
+        : (max != null ? `高 ${max}°C` : `低 ${min}°C`);
+      box.title = `今日預測 最低 ${min != null ? min + '°C' : '—'} · 最高 ${max != null ? max + '°C' : '—'}`;
+    };
+    const have = readFndStore();
+    paintRange(have);
+    if (!(have && have.d && have.d.days && have.d.days[0])) loadFnd().then(paintRange).catch(() => {});
   }
 
   /* ---------- 九天天氣預報（#/weather，P9） ---------- */
@@ -1221,7 +1237,7 @@
       <div class="card">
         <div class="card-h">
           <div class="grow">
-            <h2>${esc(g.name)}<span class="dirchip" id="dirchip" hidden></span>${mapBtn(g)}</h2>
+            <h2 class="stopname ${COC[g.co] || ''}">${esc(g.name)}<span class="dirchip" id="dirchip" hidden></span>${mapBtn(g)}</h2>
             <div class="meta">${esc(g.nameEn)}${g.members.length > 1 ? ' · ' + g.members.length + ' 個月台' : ''}${d != null ? ' · ' + fmtDist(d) : ''}</div>
             ${stopIdsHtml(g)}
           </div>
@@ -3183,7 +3199,7 @@
     const stopRow = o.extra || (stop
       ? `<div class="marks"><div class="mk brow">
           <span class="mkrole">${stop.role}</span>
-          <span class="bname" title="${esc(stop.name)}">${esc(stop.name)}${stop.g ? dirTag(stop.g) : ''}</span>
+          <span class="bname coname ${COC[r.co]}" title="${esc(stop.name)}">${esc(stop.name)}${stop.g ? dirTag(stop.g) : ''}</span>
           <span class="bnum">${stop.m != null ? `<span class="bmet">${fmtDist(stop.m)}</span>` : ''}${walk ? `<span class="bsep"> · </span><span class="bunit">${walk} 分鐘</span>` : ''}</span>
         </div></div>`
       : '');
@@ -3265,7 +3281,7 @@
       const d = groupDist(g);
       return `<button class="hit" data-g="${esc(g.key)}">
           <span class="co ${COC[g.co]}">${CO[g.co]}</span>
-          <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
+          <span class="t"><div class="n coname ${COC[g.co]}">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
           ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
         </button>`;
     };
@@ -3292,7 +3308,7 @@
             const label = stopMap.size === 1 ? '途經' : role;
             return `<div class="mk brow">
               <span class="mkrole">${label}</span>
-              <span class="bname">${esc(g.name)}${dirTag(g)} <span class="seq">#${n + 1}</span></span>
+              <span class="bname coname ${COC[r.co]}">${esc(g.name)}${dirTag(g)} <span class="seq">#${n + 1}</span></span>
               <span class="bnum">${label === '上車' && dm != null ? `<span class="bmet">${fmtDist(dm)}</span>` : ''}${label === '上車' && dm != null && dm <= 1500 ? `<span class="bsep"> · </span><span class="bunit">${walkEst(dm)} 分鐘</span>` : ''}</span>
             </div>`;
           }).join('');
@@ -3440,7 +3456,7 @@
         const d = groupDist(g);
         return `<button class="hit" data-g="${esc(g.key)}">
             <span class="co ${COC[g.co]}">${CO[g.co]}</span>
-            <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
+            <span class="t"><div class="n coname ${COC[g.co]}">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
             ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
           </button>`;
       }).join('')}</div>` : '';
@@ -3513,6 +3529,7 @@
 
   /* ---------- route page ---------- */
   let routeKeepTop = false;          // 切換方向時：保持喺頂部，唔好自動捲去 ?s= 嗰個站
+  let p4Flash = { k: '', n: -1 };    // P4 捷徑跳去嗰行嘅紅標：留住，直到離開呢一頁
 
   function renderRoute(key, here) {
     const my = seq;                       // stale-response guard: only paint the route still on screen
@@ -3532,7 +3549,7 @@
         const opp = [...ROUTE_BY_KEY.values()].find(x => x.k !== r.k && x.co === r.co && x.r === r.r && x.b !== r.b)
           || [...ROUTE_BY_KEY.values()].find(x => x.k !== r.k && x.co === r.co && x.r === r.r && x.d && x.d !== r.d);
         if (!opp || labels(r).o === labels(r).d) return '';
-        return `<button class="dirswap" data-dirswap="${esc(opp.k)}" aria-label="切換至反方向（往${esc(labels(opp).d)}）">⇄ 轉方向</button>`;
+        return `<button class="dirswap" data-dirswap="${esc(opp.k)}" aria-label="切換至反方向（往${esc(labels(opp).d)}）"><span class="dsa" aria-hidden="true">⇄</span> 轉方向</button>`;
       })()}</div>
       <div class="card rtcard">
         <div class="card-h"><div class="grow">
@@ -3607,10 +3624,14 @@
       const y = row.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - p4TopOffset();
       /* behavior:'smooth' 喺部分 WebView／headless 完全冇效（實測唔動），所以即時跳，靠高亮話畀用戶知跳咗去邊 */
       window.scrollTo({ top: Math.max(0, Math.min(y, max)), behavior: 'auto' });
-      row.classList.add('flash');
-      setTimeout(() => row.classList.remove('flash'), 5000);
+      p4Flash = { k: r.k, n: +jump.dataset.jump };
+      row.classList.add('flash');          // 留住；離開呢一頁（或轉路線）才清
     };
     applyP4StickyTop();
+    if (p4Flash.k === r.k && p4Flash.n >= 0) {
+      const fr = $view.querySelector(`.statichit[data-row="${p4Flash.n}"]`);
+      if (fr) fr.classList.add('flash');   // 手動更新／重畫之後都仲見到
+    }
     fillDurations(r, here, my);
     if (nearIdx >= 0) fillNearChips(r, nearIdx);
     fareFor(r).then(fares => {
@@ -3946,6 +3967,7 @@
     seq++;
     const h = location.hash || '#/saved';
     const m = h.match(/^#\/(stop|route)\/(.+)$/);
+    if (!h.startsWith('#/route')) p4Flash = { k: '', n: -1 };   // 離開路線頁就清紅標
     if (h.startsWith('#/search')) setTab('search');
     else if (h.startsWith('#/saved')) setTab('saved');
     else if (h.startsWith('#/settings')) setTab(null);
@@ -4068,6 +4090,7 @@
   });
 
   $refresh.onclick = async () => {
+    armTick();
     $refresh.querySelector('.spin-target')?.classList.add('spin');
     try {
       const h = location.hash || '#/saved';
@@ -4100,13 +4123,32 @@
 
   function autotick() {
     clearInterval(timer);
+    armTick();
     timer = setInterval(() => {
+      armTick();
       if (document.hidden) return;
       const { kind, key } = parseHash();
       if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) loadGroupRows(g); }
       else if ((location.hash || '').startsWith('#/dest')) { if (planRefresh) planRefresh(); }
       else if (!(location.hash || '').startsWith('#/search')) { groupCache.clear(); refreshAll(); }
     }, REFRESH_MS);
+  }
+
+  /* 下次自動更新倒數：細字放喺 ⟳ 掣下面（nextTickAt 由 autotick／手動更新／resume 重設） */
+  let nextTickAt = 0;
+  const armTick = () => { nextTickAt = Date.now() + REFRESH_MS; };
+  function startNextUp() {
+    const el = document.getElementById('nextup');
+    if (!el) return;
+    const paint = () => {
+      if (!nextTickAt) return;
+      const s = Math.max(0, Math.ceil((nextTickAt - Date.now()) / 1000));
+      const txt = s + 's';
+      if (el.textContent !== txt) el.textContent = txt;
+      el.title = '下次自動更新 ' + new Date(nextTickAt).toLocaleTimeString('zh-HK', { hour12: false });
+    };
+    paint();
+    setInterval(paint, 1000);
   }
 
   /* 由背景／鎖屏／bfcache 返嚟：即刻抓一次新班次，唔等 15 秒 tick。
@@ -4116,6 +4158,7 @@
     if (document.hidden) return;
     if (Date.now() - lastResume < 5000) return;        // 連環 focus／visibility 只算一次
     lastResume = Date.now();
+    armTick();
     groupCache.clear(); jsonCache.clear(); rowsCache.clear();
     const h = location.hash || '#/saved';
     const { kind, key } = parseHash();
@@ -4181,6 +4224,7 @@
       }
       loadWeather();
       autotick();
+      startNextUp();
       /* 綠色專線小巴（data/gmb.json，~1 MB）唔阻塞首屏：畫完先背景抓，併入同一套
          STOPS／ROUTES，再重建分組同重畫。失敗就當冇小巴，唔影響巴士。 */
       Promise.all([loadGmb(), loadNlb()]).then(() => {
