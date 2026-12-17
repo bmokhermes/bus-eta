@@ -99,6 +99,19 @@ test('forDir() picks the variant matching the travel direction', () => {
   assert.equal(Sched.forDir({ wk: [1, 2] }, 'a', 'b'), null);
 });
 
+test('label() renders a second service window (962 回程 06:00–08:35、18:30–19:10)', () => {
+  const e = { wk: [360, 515, 20, 20, 25, 1110, 1150] };
+  assert.equal(Sched.label(e, 'wk'), '平日 06:00–08:35、18:30–19:10 · 約 20 分鐘');
+  assert.deepEqual(Sched.tags(e, 'wk'), ['繁忙時間']);
+});
+
+test('forDir() prefers the b field (coordinate-assigned direction) over names', () => {
+  const e = { nv: 1, d: [{ b: 'I', wk: [450, 540, 8] }, { b: 'O', wk: [1060, 1110, 15] }] };
+  assert.equal(Sched.forDir(e, '隨便', '乜都', 'I').wk[0], 450);
+  assert.equal(Sched.forDir(e, '隨便', '乜都', 'O').wk[0], 1060);
+  assert.equal(Sched.forDir(e, 'x', 'y', 'X'), null);
+});
+
 test('real snapshot is complete and sane', () => {
   const raw = JSON.parse(fs.readFileSync(new URL('../data/schedules.json', import.meta.url), 'utf8'));
   const m = Sched.parse(raw);

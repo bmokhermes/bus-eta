@@ -20,6 +20,7 @@ Usage: python3 scripts/fetch_schedules.py [--refresh]
 import csv
 import gzip
 import json
+import math
 import os
 import re
 import statistics
@@ -107,17 +108,24 @@ def main():
         except (ValueError, TypeError):
             continue
 
-    # GTFS 站名帶 "[CTB] " 前綴、多間公司用 "|" 分隔，清走先可以同我哋嘅站名／起終點比對
-    stop_name = {}
+    # GTFS 站名帶 "[CTB] " 前綴、同一站多公司用 "|" 分隔；另存座標（用嚟認方向）
+    stop_name, stop_ll = {}, {}
     for srow in rows(os.path.join(CACHE, "stops.txt")):
+        sid = srow.get("stop_id")
+        if not sid:
+            continue
         nm = (srow.get("stop_name") or "").split("|")[0]
         nm = re.sub(r"^\[[^\]]+\]\s*", "", nm).strip()
-        if srow.get("stop_id") and nm:
-            stop_name[srow["stop_id"]] = nm
+        if nm:
+            stop_name[sid] = nm
+        try:
+            stop_ll[sid] = (float(srow.get("stop_lat") or ""), float(srow.get("stop_lon") or ""))
+        except ValueError:
+            pass
 
     print("scanning stop_times (51 MB)…")
     first_dep = {}
-    trip_ends = {}          # trip_id -> [頭站名, 尾站名]（用嚟分辨同一 route_id 嘅唔同方向）
+    trip_ends = {}
     for st in rows(os.path.join(CACHE, "stop_times.txt")):
         tid = st["trip_id"]
         seq = int(st["stop_sequence"] or 0)
@@ -135,14 +143,12 @@ def main():
         prev = first_dep.get(tid)
         if prev is None or seq < prev[0]:
             first_dep[tid] = (seq, hhmm(st["departure_time"]))
-    ends = {t: (stop_name.get(v[2], ""), stop_name.get(v[3], "")) for t, v in trip_ends.items()}
-    ends = {t: (re.sub(r"<BR\s*/?>", "", a or "", flags=re.I).strip(), re.sub(r"<BR\s*/?>", "", b or "", flags=re.I).strip())
-            for t, (a, b) in ends.items()}
+    trip_first_ll = {t: stop_ll[v[2]] for t, v in trip_ends.items() if v[2] in stop_ll}
 
     print("grouping departures…")
-    # route_id -> 方向 cluster (頭站, 尾站) -> day type -> [departure minutes]
-    # （有啲路線好似 694S 咁，同一個 route_id 包兩個方向：早上 調景嶺→小西灣、傍晚 小西灣→調景嶺）
-    deps = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    # trip_id -> day type -> [departure minutes]；同時記低每個 route_id 有邊幾個 trip
+    trip_days = {}
+    trips_of = defaultdict(list)
     for trip_id, (rid, sid) in trip_meta.items():
         wins = freq.get(trip_id)
         if wins:
@@ -157,12 +163,26 @@ def main():
         else:
             continue
         days = svc_days.get(sid, {})
-        ck = ends.get(trip_id, ("", ""))
+        dd = {}
         for dk in DAYS:
             # calendar.txt splits weekdays across service_ids (Mon–Thu / Fri), so ANY day
             # in the group counts — requiring all five silently dropped whole routes.
             if any(days.get(d) for d in DAYS[dk]):
-                deps[rid][ck][dk].extend(times)
+                dd[dk] = times
+        if dd:
+            trip_days[trip_id] = dd
+            trips_of[rid].append(trip_id)
+
+    def split_blocks(ts):
+        blocks, cur = [], [ts[0]]
+        for a, b in zip(ts, ts[1:]):
+            if b - a > GAP_CAP:
+                blocks.append(cur)
+                cur = [b]
+            else:
+                cur.append(b)
+        blocks.append(cur)
+        return blocks
 
     def main_block(ts):
         """Overnight routes straddle midnight (23:50 … 05:20). Splitting on >60 min breaks and
@@ -177,25 +197,93 @@ def main():
         blocks.append(cur)
         return max(blocks, key=len)
 
-    def summarise(keys, dk):
-        # keys = [(route_id, 方向 cluster), …]；同一路線號嘅幾個 route_id 係同一條線嘅走線
+    def summarise(deps, keys, dk):
+        # keys = [(route_id, 方向)]；同一路線號嘅幾個 route_id 係同一條線嘅走線
         # （例如 NLB 1 有「經沙咀懲教所」等），只取 trip 最多嗰條會漏走大半日班次
         # （實測 NLB 1：單取 1723 → 只見 17:30–25:10）。
-        ts = sorted({t for rid, ck in keys for t in (deps[rid][ck].get(dk) or [])})
+        ts = sorted({t for rid, d in keys for t in (deps[rid][d].get(dk) or [])})
         if len(ts) < 2:
             return None
-        ts = main_block(ts)
-        if len(ts) < 2:
+        blocks = split_blocks(ts)
+        blocks = [b for b in blocks if len(b) >= 2]
+        if not blocks:
             return None
+        main = max(blocks, key=len)
         # <3 min gaps are overlapping frequency windows of two trip patterns, not real headways
-        gaps = [b - a for a, b in zip(ts, ts[1:]) if 3 <= b - a <= GAP_CAP]
+        gaps = [b - a for a, b in zip(main, main[1:]) if 3 <= b - a <= GAP_CAP]
         if not gaps:
-            return [ts[0], ts[-1], None]
-        typical = int(round(statistics.median(gaps)))
-        q = statistics.quantiles(gaps, n=10) if len(gaps) >= 10 else None
-        lo = int(round(q[0])) if q else min(gaps)
-        hi = int(round(q[-1])) if q else max(gaps)
-        return [ts[0], ts[-1], typical, max(1, lo), max(1, hi)]
+            res = [main[0], main[-1], None]
+        else:
+            typical = int(round(statistics.median(gaps)))
+            q = statistics.quantiles(gaps, n=10) if len(gaps) >= 10 else None
+            lo = int(round(q[0])) if q else min(gaps)
+            hi = int(round(q[-1])) if q else max(gaps)
+            res = [main[0], main[-1], typical, max(1, lo), max(1, hi)]
+        # 額外服務段（最多 2 段，例如 962 回程早上＋傍晚）→ 附加 [first,last] pair
+        others = sorted([b for b in blocks if b is not main], key=lambda b: b[0])
+        for b in others[:2]:
+            res += [b[0], b[-1]]
+        return res
+
+    def _dist_m(a, b):
+        R = 6371000.0
+        la1, la2 = math.radians(a[0]), math.radians(b[0])
+        dla = la2 - la1
+        dlo = math.radians(b[1] - a[1])
+        h = math.sin(dla / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin(dlo / 2) ** 2
+        return 2 * R * math.asin(math.sqrt(h))
+
+    def load_ours():
+        """(co, 路線號) -> {方向: [(lat, lon)…]}：由 app 自己嘅資料攞每條線每個方向嘅頭尾站座標。
+        方向唔靠名字（「明德邨」vs「富寧花園」唔同名），靠座標最近邊個方向嘅總站，咁任何線都通用。"""
+        res = defaultdict(lambda: defaultdict(list))
+
+        def add(co, routes, stops):
+            for r in (routes or []):
+                p = r.get("p") or []
+                if not p:
+                    continue
+                for k in (p[0],):
+                    if 0 <= k < len(stops):
+                        st = stops[k]
+                        if isinstance(st, list):
+                            lat, lon = (st[4], st[5]) if len(st) >= 6 else (st[3], st[4])
+                        else:
+                            lat, lon = st.get("lat"), (st.get("lng") or st.get("lon"))
+                        if lat is not None and lon is not None:
+                            res[(co, str(r.get("r", "")).upper())][r.get("b", "O")].append((float(lat), float(lon)))
+
+        dd = os.path.join(ROOT, "data")
+        try:
+            idx = json.load(open(os.path.join(dd, "index.json"), encoding="utf-8"))
+            add("K", [r for r in idx["routes"] if r["co"] == "K"], idx["stops"])
+            add("C", [r for r in idx["routes"] if r["co"] == "C"], idx["stops"])
+        except Exception as e:
+            print("  ours index.json skipped:", e, file=sys.stderr)
+        for fn, co in (("nlb.json", "N"), ("mtr.json", "M")):
+            try:
+                db = json.load(open(os.path.join(dd, fn), encoding="utf-8"))
+                add(co, db.get("routes"), db.get("stops"))
+            except Exception as e:
+                print(f"  ours {fn} skipped:", e, file=sys.stderr)
+        return res
+
+    OURS = load_ours()
+
+    def assign_dir(ll, terms):
+        """GTFS trip 頭站座標 → 我哋資料入面嘅方向（'O'／'I'）；認唔到（或者兩個方向一樣近）回 ''。"""
+        if not ll or not terms:
+            return ""
+        ds = []
+        for b, pts in terms.items():
+            ds.append((min((_dist_m(ll, q) for q in pts), default=1e9), b))
+        ds.sort()
+        best_d, best_b = ds[0]
+        if best_d > 600:
+            return ""
+        if len(ds) > 1 and ds[1][0] - best_d < 150:      # 兩個方向嘅總站一樣近 → 唔肯定
+            return ""
+        return best_b
 
     # 同一路線號嘅幾個 route_id 係同一條線嘅走線（九巴 87D 不經馬鞍山市中心、NLB 1 經沙咀懲教所…），
     # 只取 trip 最多嗰條會漏班次：實測 NLB 1 只剩 17:30–25:10、城巴 930 只剩 11:10 起。
@@ -213,13 +301,18 @@ def main():
     trip_count = Counter(rid for rid, _ in trip_meta.values())
     out = {}
     for (co, name), rids in sorted(groups.items()):
+        terms = OURS.get((co, name)) or {}
+        # route_id -> 方向 -> day type -> [departure minutes]
+        deps = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+        for rid in rids:
+            for tid in trips_of.get(rid, []):
+                d = assign_dir(trip_first_ll.get(tid), terms)
+                for dk, times in trip_days[tid].items():
+                    deps[rid][d][dk].extend(times)
+
         primary = max(sorted(rids), key=lambda r: (trip_count.get(r, 0), r))
-        allkeys = [(rid, ck) for rid in rids for ck in deps[rid]]
-        days = {}
-        for dk in DAYS:
-            s = summarise(allkeys, dk)
-            if s:
-                days[dk] = s
+        allkeys = [(rid, d) for rid in rids for d in deps[rid]]
+        days = {dk: s for dk in DAYS if (s := summarise(deps, allkeys, dk))}
         if not days:
             continue
         entry = {"nv": len(rids)}
@@ -233,47 +326,18 @@ def main():
         if names:
             entry["var"] = names[:3]
         entry.update(days)
-        # 逐個 route_id（走線）拆開：GTFS route_long_name 係「起 - 終」，
-        # 按方向分開之後 app 可以揀返啱方向嘅服務時間（962 去程早上、回程傍晚）
-        # 逐方向（走線）拆開：同一個方向名（例如「錦英苑 - 紅磡站」）嘅幾個 cluster
-        # 併埋一齊再 summarise，咁多個 route_id 嘅班次都會計到。
-        buckets = defaultdict(list)      # 方向名 -> [(rid, ck), …]
-        for rid in sorted(rids, key=lambda r: (-trip_count.get(r, 0), r)):
-            cks = list(deps[rid])
-            long = (meta[rid]["route_long_name"] or "").strip()
-            # 同一個 route_id 包兩個方向（694S：早上 調景嶺→小西灣、傍晚 小西灣→調景嶺）＝
-            # 兩個 (頭站, 尾站) cluster 互為鏡像。只有呢種情況才按 cluster 拆，免得拆散 KMB 嘅唔同走線。
-            mirror = None
-            if len(cks) == 2:
-                a, b = cks
-                if a[0] and b[0] and a[1] and b[1] and _same(a[0], b[1]) and _same(a[1], b[0]):
-                    # 兩個方向仲要時間唔重疊（694S：早上 調景嶺→小西灣、傍晚 小西灣→調景嶺）才拆；
-                    # 87D／962 呢類兩個方向都係同一時段嘅，合併處理（同 v200 一样）比較穩。
-                    ta = [t for dk in DAYS for t in deps[rid][a][dk]]
-                    tb = [t for dk in DAYS for t in deps[rid][b][dk]]
-                    if ta and tb and (max(ta) < min(tb) or max(tb) < min(ta)):
-                        mirror = [a, b]
-            if mirror:
-                parts = re.split(r"\s+[-–—]\s+", long, maxsplit=1)
-                A, B = (parts[0], parts[1]) if len(parts) > 1 else (long, "")
-                for ck in mirror:
-                    if B and _same(ck[0], A):
-                        nm = long                                   # 同 long name 同方向
-                    elif B and _same(ck[0], B):
-                        nm = f"{B} - {A}"                           # 反方向：頭尾對調
-                    else:
-                        nm = f"{ck[0]} - {ck[1]}"
-                    buckets[nm].append((rid, ck))
-            else:
-                for ck in cks:
-                    buckets[long].append((rid, ck))
+        # 逐方向拆（O／I，靠總站座標認）：app 用 r.b 直接揀，唔使再靠名字比對
         dirs = []
-        for nm, keys in buckets.items():
-            dd = {dk: s for dk in DAYS if (s := summarise(keys, dk))}
-            if dd:
-                dirs.append({"n": nm, **dd})
-        if dirs:
-            entry["d"] = dirs[:6]
+        for d in sorted({d for rid in rids for d in deps[rid]}):
+            keys = [(rid, d) for rid in rids if d in deps[rid]]
+            dd = {dk: s for dk in DAYS if (s := summarise(deps, keys, dk))}
+            if not dd:
+                continue
+            item = {"b": d} if d else {"n": (meta[primary]["route_long_name"] or "").strip()}
+            item.update(dd)
+            dirs.append(item)
+        if dirs and (len(dirs) > 1 or dirs[0].get("b")):
+            entry["d"] = dirs[:4]
         out[f"{co}|{name}"] = entry
 
     try:

@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v201';
+  const BUILD = 'v202';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -2798,7 +2798,7 @@
     const e = SCHED ? Sched.lookup(SCHED, r.co, r.r) : null;
     if (!e) return null;
     const L = labels(r);
-    const v = e.d && Sched.forDir(e, L.o, L.d);
+    const v = e.d && Sched.forDir(e, L.o, L.d, r.b);
     /* 走線物件本身冇 nv／cir（喺父 entry 度），要帶落去，否則「特別班次／循環線」標籤會消失 */
     return v ? Object.assign({ nv: e.nv, cir: e.cir }, v) : e;
   };
