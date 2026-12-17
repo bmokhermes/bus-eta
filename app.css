@@ -702,9 +702,10 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
 
 /* ===== ⟳ 掣：倒數放喺圓箭嘴正中間（JS 每秒更新 nextTickAt） ===== */
 .refbtn{position:relative; display:grid; place-items:center; padding:0}
+.refbtn .spin-target svg{width:28px; height:28px}   /* 圓箭嘴放大（原本 23px） */
 .nextup{
   position:absolute; inset:0; display:grid; place-items:center;
-  font-size:9px; font-weight:700; line-height:1; color:var(--ink);
+  font-size:10px; font-weight:700; line-height:1; color:var(--ink2);
   font-variant-numeric:tabular-nums; pointer-events:none;
 }
 .wx .wxtemp{margin-left:6px}
