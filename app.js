@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v197';
+  const BUILD = 'v198';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1303,7 +1303,11 @@
 
   function renderStop(key, hl, sideIds) {
     const g = GROUP_BY_KEY.get(key);
-    if (!g) { location.hash = '#/search'; return; }
+    if (!g) {
+      /* 同 renderRoute：小巴／嶼巴／鐵巴未併入前唔好即刻跳去搜尋 */
+      if (!extrasReady) { $view.innerHTML = '<div class="empty">載入中…</div>'; return; }
+      location.hash = '#/search'; return;
+    }
     /* 由「只收藏某方向」嘅卡入嚟（?m=ids）→ 一入嚟就淨係顯示嗰個方向 */
     const wantIds = (sideIds || '').split(',').filter(Boolean);
     const startDir = wantIds.length ? savedSide(g, wantIds) : '';
