@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v199';
+  const BUILD = 'v200';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1092,8 +1092,8 @@
       </div></div>
       <ul class="rows rows-link">${myRoutes.map(r => {
         const e = schedOf(r), n = nearestOnRoute(r), day = Sched.dayType();
-        const line = Sched.label(e, day);
-        const tags = Sched.tags(e).map(t => `<span class="stag">${esc(t)}</span>`).join('');
+        const line = schedText(e, day);
+        const tags = Sched.tags(e, day).map(t => `<span class="stag${t === '今日唔服務' ? ' off' : ''}">${esc(t)}</span>`).join('');
         return `<li class="row triplink" data-rk="${esc(r.k)}">
           <span class="badge ${COC[r.co]}">${esc(r.r)}</span>
           <span class="dest">${esc(labels(r).o)} → ${esc(labels(r).d)}
@@ -2793,7 +2793,15 @@
     }
     return schedLoading;
   }
-  const schedOf = r => (SCHED ? Sched.lookup(SCHED, r.co, r.r) : null);
+  /** 班次 snapshot：先按「公司|路線號」搵，再用方向揀返啱嘅走線（962 去程早上、回程傍晚） */
+  const schedOf = r => {
+    const e = SCHED ? Sched.lookup(SCHED, r.co, r.r) : null;
+    if (!e) return null;
+    const L = labels(r);
+    const v = e.d && Sched.forDir(e, L.o, L.d);
+    /* 走線物件本身冇 nv／cir（喺父 entry 度），要帶落去，否則「特別班次／循環線」標籤會消失 */
+    return v ? Object.assign({ nv: e.nv, cir: e.cir }, v) : e;
+  };
 
   /** 小巴班次：API 嘅 headway 表 → 「約 X 分鐘一班」；唔喺服務時間就顯示服務時段。 */
   function gmbLine(r) {
@@ -3312,8 +3320,8 @@
   function routeRowHtml(r, opts) {
     const o = opts || {};
     const e = schedOf(r), day = Sched.dayType();
-    const line = r.co === 'G' ? gmbLine(r) : Sched.label(e, day);
-    const chips = kindTag(r) + Sched.tags(e).map(x => `<span class="stag">${esc(x)}</span>`).join('');
+    const line = r.co === 'G' ? gmbLine(r) : schedText(e, day);
+    const chips = kindTag(r) + Sched.tags(e, day).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
 
     /* Template B（v143）：共同資料（路線、tag、班次）先出，上車站放最底一行，
        站名靠左、距離＋步行時間靠右對齊（tabular），同兩地搜尋嘅上車／落車 block 一致。 */
@@ -3674,7 +3682,7 @@
     })();
     const schE = schedOf(r), schDay = Sched.dayType();
     const schLine = schedText(schE, schDay);
-    const schTags = Sched.tags(schE).map(x => `<span class="stag">${esc(x)}</span>`).join('');
+    const schTags = Sched.tags(schE, schDay).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
     $view.innerHTML = `
       <div class="backline"><button id="back">‹ 返回</button><span class="t">${esc(CO[r.co])} ${esc(r.r)}</span>${(() => {
         const opp = [...ROUTE_BY_KEY.values()].find(x => x.k !== r.k && x.co === r.co && x.r === r.r && x.b !== r.b)
@@ -3684,9 +3692,9 @@
       })()}</div>
       <div class="card rtcard">
         <div class="card-h"><div class="grow">
-          <h2><span class="badge ${COC[r.co]}">${esc(r.r)}</span><span class="rttext">${esc(labels(r).o)} → ${esc(labels(r).d)}</span>${schTags}</h2>
+          <h2><span class="badge ${COC[r.co]}">${esc(r.r)}</span><span class="rttext">${esc(labels(r).o)} → ${esc(labels(r).d)}</span></h2>
           <div class="meta rmeta"><span id="total">${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)}</span><span id="fareline"></span></div>
-          ${schLine ? `<div class="meta sched rmeta" id="rtsched">${esc(schLine)}</div>` : ''}
+          ${(schTags || schLine) ? `<div class="meta sched rmeta" id="rtsched">${schTags}${schLine ? `<span class="sched-txt">${esc(schLine)}</span>` : ''}</div>` : ''}
         </div>
         <button class="star ${isRouteSaved(r.k) ? 'on' : ''}" data-rstar="${esc(r.k)}" aria-label="${isRouteSaved(r.k) ? '移除路線' : '收藏路線'}">★</button></div>
       </div>
@@ -3722,19 +3730,13 @@
       const h2 = $view.querySelector('.rtcard h2');
       if (!h2) return;
       const tt = $view.querySelector('.rtcard .rttext');
-      const stag = h2.querySelector('.stag');
       if (!tt) return;
       const fits = () => tt.scrollWidth <= tt.clientWidth;      // 1px 都會出省略號，所以要嚴格
       let fs = 25.5;
       const set = v => { fs = v; h2.style.fontSize = v + 'px'; };
       set(25.5);
-      while (fs > 20 && !fits()) set(fs - 0.5);
-      if (!fits() && stag) {                 // 寧願收起「特別班次」tag，換大啲嘅標題字
-        stag.style.display = 'none';
-        set(24.5);
-        while (fs > 20 && !fits()) set(fs - 0.5);
-      }
-      while (fs > 15 && !fits()) set(fs - 0.5);   // 真係好長就繼續縮到 15px 為止
+      while (fs > 18 && !fits()) set(fs - 0.5);
+      while (fs > 15 && !fits()) set(fs - 0.5);   // 超長標題就縮到 15px 為止（tags 已搬去 meta 行，唔會再被收起）
     })();
     const swap = $view.querySelector('[data-dirswap]');
     if (swap) swap.onclick = () => {
@@ -3869,10 +3871,17 @@
     return mins;
   }
 
-  /** 「平日 05:15–00:00 · 約 6 分鐘」→「… · 每約 6 分鐘一班」（Sched.label 嗰個數字係班距／headway） */
+  /** 「平日 05:15–00:00 · 約 6 分鐘」→「… · 每約 6 分鐘一班」
+   *  今日唔服務（例如星期日冇班）→「今日（星期日）唔服務 · 平日 05:50–08:35」 */
   function schedText(e, day) {
+    if (!e) return '';
     const lab = Sched.label(e, day) || '';
-    return lab.replace(/ · 約 (\d+) 分鐘$/, ' · 每約 $1 分鐘一班');
+    if (lab) return lab.replace(/ · 約 (\d+) 分鐘$/, ' · 每約 $1 分鐘一班');
+    const other = ['wk', 'sa', 'su'].find(k => Sched.label(e, k));
+    const dn = Sched.DAY_NAME[day] || '';
+    if (!other) return '';
+    const ref = Sched.label(e, other).replace(/ · 約 .*$/, '');
+    return `今日（${dn}）唔服務 · ${ref}`;
   }
 
   /** 最近站嘅即時班次 —— 同「我的班次」用同一套 chips（即將／5 分／11 分）。 */
@@ -4354,6 +4363,12 @@
         }, () => {}, { timeout: 6000, maximumAge: 600000 });
       }
       loadWeather();
+      /* 班次表（data/schedules.json）要喺路線頁都用得：冷開 P4／P2 時唔會有人叫過 loadSched，
+         所以 boot 主動載入，返嚟之後重畫一次（服務時間、繁忙時間 tag 先會出） */
+      loadSched().then(() => {
+        const h = location.hash || '#/saved';
+        if (h.startsWith('#/route/') || h.startsWith('#/search')) route();
+      }).catch(() => {});
       autotick();
       startNextUp();
       /* 綠色專線小巴（data/gmb.json，~1 MB）唔阻塞首屏：畫完先背景抓，併入同一套

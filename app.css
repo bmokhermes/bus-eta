@@ -172,6 +172,8 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .jname{flex:0 1 auto; min-width:0; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .jetas{flex:0 0 auto; display:flex; gap:6px; align-items:baseline; margin-left:auto; white-space:nowrap}
 .meta.sched{margin-top:2px; font-variant-numeric:tabular-nums}
+#rtsched .stag{margin-right:5px}
+#rtsched .sched-txt{white-space:nowrap}
 /* P4 路線主卡：標題放大 1.5×，細資料同路線號左邊內文對齊 */
 .rtcard h2{font-size:25.5px; line-height:1.15; display:flex; align-items:center; min-width:0}
 .rtcard h2 .rttext{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
@@ -494,6 +496,8 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .gapw{display:inline-block; width:4px}
 .row .sub.wrap{white-space:normal; overflow:visible; line-height:1.35}
 .stag{display:inline-block; font-size:10.5px; font-weight:700; color:var(--ink2); background:var(--line); border-radius:6px; padding:1px 5px; margin-right:4px; white-space:nowrap; vertical-align:1px}
+.stag.off{color:#b3261e; background:#fdeceb}
+@media (prefers-color-scheme: dark){ .stag.off{color:#ff9d95; background:#4a1f1c} }
 
 /* 九天天氣預報（#/weather） */
 .wx{cursor:pointer}

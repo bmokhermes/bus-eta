@@ -68,10 +68,35 @@ test('spread() exposes the headway range for a tooltip', () => {
 });
 
 test('tags() reports 循環線 and variant count', () => {
-  assert.deepEqual(Sched.tags(map.get('K|10')), ['循環線']);
+  assert.deepEqual(Sched.tags(map.get('K|10')), ['循環線', '只限平日']);   // fixture 只有平日
   assert.deepEqual(Sched.tags(map.get('K|87D')), ['特別班次']);
   assert.deepEqual(Sched.tags(map.get('C|962X')), []);
   assert.deepEqual(Sched.tags(null), []);
+});
+
+test('tags(entry, day) flags peak windows, weekday-only and 今日唔服務', () => {
+  // 962：去程 平日 05:50–08:35（早上繁忙）、星期六有、星期日冇
+  const e = { nv: 2, wk: [350, 515, 9], sa: [350, 510, 12] };
+  assert.deepEqual(Sched.tags(e, 'wk'), ['特別班次', '早上繁忙時間']);
+  assert.deepEqual(Sched.tags(e, 'su'), ['特別班次', '今日唔服務']);
+  // 只限平日（星期六日都冇）
+  assert.deepEqual(Sched.tags({ wk: [360, 1200, 10] }, 'wk'), ['只限平日']);
+  // 黃昏才開
+  assert.deepEqual(Sched.tags({ wk: [1110, 1150, 20], sa: [1110, 1150, 20], su: [1110, 1150, 20] }, 'wk'), ['黃昏繁忙時間']);
+  assert.deepEqual(Sched.tags(null, 'wk'), []);
+});
+
+test('forDir() picks the variant matching the travel direction', () => {
+  const e = { nv: 2, d: [
+    { n: '屯門(龍門居) - 銅鑼灣(摩頓台)', wk: [350, 515, 9] },
+    { n: '銅鑼灣(摩頓台) - 屯門(龍門居)(經掃管笏)', wk: [1110, 1150, 20] },
+  ] };
+  const out = Sched.forDir(e, '屯門(龍門居)', '銅鑼灣(摩頓台)');
+  assert.equal(out.wk[0], 350);
+  const back = Sched.forDir(e, '銅鑼灣(摩頓台)', '屯門(龍門居)');
+  assert.equal(back.wk[0], 1110);
+  assert.equal(Sched.forDir(e, '唔存在', '乜嘢'), null);
+  assert.equal(Sched.forDir({ wk: [1, 2] }, 'a', 'b'), null);
 });
 
 test('real snapshot is complete and sane', () => {

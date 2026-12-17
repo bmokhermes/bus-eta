@@ -37,7 +37,7 @@ OUT = os.path.join(ROOT, "data", "schedules.json")
 AGENCY = {"KMB": ["K"], "LWB": ["K"], "CTB": ["C"], "KMB+CTB": ["K", "C"], "LWB+CTB": ["K", "C"],
           # 其他模式：有班次但（暫時）冇即時 ETA 或未接入；資料先入 snapshot，路線一接入就用得
           "NLB": ["N"], "FERRY": ["F"], "TRAM": ["T"], "PTRAM": ["P"],
-          "XB": ["X"], "DB": ["D"], "PI": ["I"], "LRTFeeder": ["LF"]}
+          "XB": ["X"], "DB": ["D"], "PI": ["I"], "LRTFeeder": ["M"]}
 DAYS = {"wk": ["monday", "tuesday", "wednesday", "thursday", "friday"],
         "sa": ["saturday"], "su": ["sunday"]}
 GAP_CAP = 60          # gaps longer than this are breaks, not headway
@@ -191,6 +191,15 @@ def main():
         if names:
             entry["var"] = names[:3]
         entry.update(days)
+        # 逐個 route_id（走線）拆開：GTFS route_long_name 係「起 - 終」，
+        # 按方向分開之後 app 可以揀返啱方向嘅服務時間（962 去程早上、回程傍晚）
+        dirs = []
+        for rid in sorted(rids, key=lambda r: (-trip_count.get(r, 0), r)):
+            dd = {dk: s for dk in DAYS if (s := summarise([rid], dk))}
+            if dd:
+                dirs.append({"n": (meta[rid]["route_long_name"] or "").strip(), **dd})
+        if dirs:
+            entry["d"] = dirs[:6]
         out[f"{co}|{name}"] = entry
 
     try:
