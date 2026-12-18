@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v206';
+  const BUILD = 'v207';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -53,6 +53,16 @@
     } catch { v = false; }
     _rushCache.set(r.k, v);
     return v;
+  }
+  /** 班次表 tags（app 用）：N 字頭路線一律標「通宵線」，唔用 早上／傍晚／繁忙時間 */
+  function schedTagsOf(r, day) {
+    let t = [];
+    try { t = Sched.tags(schedOf(r), day) || []; } catch { t = []; }
+    if (/^N[A-Z]?\d/i.test(String(r.r || ''))) {   // N／NA 字頭 = 通宵線
+      const seen = new Set();
+      t = t.map(x => (/繁忙時間/.test(x) ? '通宵線' : x)).filter(x => (seen.has(x) ? false : (seen.add(x), true)));
+    }
+    return t;
   }
   /** planner 卡上嘅班次 badge（繁忙時間／只限平日／今日唔服務）；冇就用返 kindTag */
   function plannerTag(r) {
@@ -1118,7 +1128,7 @@
       <ul class="rows rows-link">${myRoutes.map(r => {
         const e = schedOf(r), n = nearestOnRoute(r), day = Sched.dayType();
         const line = schedText(e, day);
-        const tags = Sched.tags(e, day).map(t => `<span class="stag${t === '今日唔服務' ? ' off' : ''}">${esc(t)}</span>`).join('');
+        const tags = schedTagsOf(r, day).map(t => `<span class="stag${t === '今日唔服務' ? ' off' : ''}">${esc(t)}</span>`).join('');
         return `<li class="row triplink" data-rk="${esc(r.k)}">
           <span class="badge ${COC[r.co]}">${esc(r.r)}</span>
           <span class="dest">${esc(labels(r).o)} → ${esc(labels(r).d)}
@@ -3352,7 +3362,7 @@
     const o = opts || {};
     const e = schedOf(r), day = Sched.dayType();
     const line = r.co === 'G' ? gmbLine(r) : schedText(e, day);
-    const chips = kindTag2(r) + Sched.tags(e, day).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
+    const chips = kindTag2(r) + schedTagsOf(r, day).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
 
     /* Template B（v143）：共同資料（路線、tag、班次）先出，上車站放最底一行，
        站名靠左、距離＋步行時間靠右對齊（tabular），同兩地搜尋嘅上車／落車 block 一致。 */
@@ -3713,7 +3723,7 @@
     })();
     const schE = schedOf(r), schDay = Sched.dayType();
     const schLine = schedText(schE, schDay);
-    const schTags = Sched.tags(schE, schDay).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
+    const schTags = schedTagsOf(r, schDay).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
 
     const spList = (schE && Array.isArray(schE.sp)) ? schE.sp.filter(x => Array.isArray(x.st) && x.st.length) : [];
     /* 主線站表：如果班次表有主走線站序（schE.st），就只顯示主走線經過嘅站（例如 962 主線唔經掃管笏） */
@@ -4112,8 +4122,8 @@
   /** 班次表已經標咗「繁忙時間」就唔再出舊 kindTag（避免「繁忙時間 早上繁忙時間」重複） */
   function kindTag2(r) {
     try {
-      const t = Sched.tags(schedOf(r), Sched.dayType()) || [];
-      if (t.some(x => /繁忙時間/.test(x))) return '';
+      const t = schedTagsOf(r, Sched.dayType());
+      if (t.some(x => /繁忙時間|通宵線/.test(x))) return '';
     } catch { /* 冇班次表就用返 kindTag */ }
     return kindTag(r);
   }

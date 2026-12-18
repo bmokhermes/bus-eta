@@ -8,6 +8,7 @@
   /* 收藏星／釘：未選用 --ink2（跟 skin），已選用語意金色（唔跟主題） */
   --star-on:#f5b301;
   --badge-bg:#fff;      /* 路線號 badge 底：永遠白底，dark mode 都讀得清品牌墨色 */
+  --sticky-shadow:0 10px 14px -12px rgba(16,32,44,.55);   /* 貼頂區底邊陰影 */
   /* 營運商顏色 tokens：.co（公司 chip）同 .badge（路線號 badge）共用，maintenance 只改呢度 */
   --co-kmb:#e2231a; --co-kmb-on:#fff; --co-kmb-ink:#b3160f;
   --co-ctb:#ffd400; --co-ctb-on:#12265f; --co-ctb-ink:#8a6400;
@@ -449,7 +450,7 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 /* 分頁內嘅子分類（車種等） */
 .subtabs{display:flex; gap:6px; padding:0 14px 12px}
 /* P4 主線／特別班次 switcher：同捷徑卡一齊貼頂（top 由 JS 量 sticktop 高度） */
-.stickvar{position:sticky; top:var(--var-top, 60px); z-index:12; background:var(--bg); padding-top:6px}
+.stickvar{position:sticky; top:var(--var-top, 60px); z-index:12; background:var(--bg); padding:6px 0 8px; box-shadow:var(--sticky-shadow)}
 
 .subtab{background:none; border:1px solid var(--line); border-radius:999px; padding:5px 13px;
   font:inherit; font-size:12.5px; font-weight:600; color:var(--ink2); cursor:pointer}
@@ -715,8 +716,10 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
 .sticktop{
   position:sticky; top:var(--topbar-h,69px); z-index:15;
   background:var(--bg); padding-bottom:8px;
-  box-shadow:0 10px 14px -12px rgba(16,32,44,.55);
+  box-shadow:var(--sticky-shadow);
 }
+/* 有 switcher 就將陰影移去 switcher 底（即站表上面），sticktop 自己唔出陰影 */
+.sticktop:has(+ .stickvar){box-shadow:none}
 
 /* ===== ⟳ 掣：倒數放喺圓箭嘴正中間（JS 每秒更新 nextTickAt） ===== */
 .refbtn{position:relative; display:grid; place-items:center; padding:0}
