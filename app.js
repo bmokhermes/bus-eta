@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v212';
+  const BUILD = 'v213';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1742,6 +1742,27 @@
     return res;
   }
 
+  /* 路線站序倒排索引：站群組 key（公司|站名）→ [[route, 站序]…]。planner 由 board／alight
+     站群組直接查候選線，取代兩次全掃（2,263 線 × 23.6 站）。ROUTES 長度變（GMB／NLB／鐵巴併入）就重建。 */
+  let PLAN_IDX = null, PLAN_IDX_N = -1, PLAN_ORD = null;
+  function plannerIndex() {
+    if (PLAN_IDX && PLAN_IDX_N === ROUTES.length) return PLAN_IDX;
+    PLAN_IDX = new Map(); PLAN_ORD = new Map(); PLAN_IDX_N = ROUTES.length;
+    for (const r of ROUTES) {
+      PLAN_ORD.set(r, PLAN_ORD.size);
+      for (let n = 0; n < r.p.length; n++) {
+        const g = STOP_GROUP[r.p[n]];
+        if (!g) continue;
+        const k = g.co + '|' + g.name;
+        let a = PLAN_IDX.get(k);
+        if (!a) PLAN_IDX.set(k, a = []);
+        a.push([r, n]);
+      }
+    }
+    return PLAN_IDX;
+  }
+  const plannerOrder = r => (PLAN_ORD && PLAN_ORD.has(r)) ? PLAN_ORD.get(r) : 0;
+
   /** One-bus journeys: walk → board → ride → walk to destination. */
   async function planJourneys(destPt, originPt) {
     const origin = originPt || geo;
@@ -1753,15 +1774,25 @@
     const gkey = i => (STOP_GROUP[i] ? `${STOP_GROUP[i].co}|${STOP_GROUP[i].name}` : '#' + i);
     if (!CELLS) buildCells();               // 400 m interchange pockets, built once per session
 
-    // 12 stops each end: in dense areas the 8 nearest are often one street's platforms,
-    // which hides the stop a direct route actually serves
-    /* 只計巴士站（co !== 'G'）：小巴 4,700 幾個站好密，會霸佔「最近 12 個」嘅位，
-       令 board/alight 全部係小巴站 → 直達路線全部搵唔到（實測 5→0 條）。planner 暫時
-       唔用小巴，所以候選站都要用同一把尺。 */
-    const nearMe = GROUPS.filter(g => g.lat && g.co !== 'G').map(g => [dist(origin, { lat: g.lat, lon: g.lon }), g])
-      .sort((a, b) => a[0] - b[0]).slice(0, 12);
-    const nearDest = GROUPS.filter(g => g.lat && g.co !== 'G').map(g => [dist(destPt, { lat: g.lat, lon: g.lon }), g])
-      .sort((a, b) => a[0] - b[0]).slice(0, 12);
+    // 12 bus groups each end (in dense areas the 8 nearest are often one street's platforms,
+    // which hides the stop a direct route actually serves) + 4 GMB groups.
+    /* 小巴站好密（4,700 幾個），唔可以同巴士爭同一個排名 —— 會霸晒 12 位 → 直達 5→0 條。
+       所以每端點分開配額：巴士 12 + 小巴 4（GMB_SLOTS）；小巴有自己嘅位，巴士 coverage 不變。 */
+    const BUS_SLOTS = 12, GMB_SLOTS = 4;
+    const nearPick = pt => {
+      const near = [];
+      for (const g of GROUPS) if (g.lat) near.push([dist(pt, { lat: g.lat, lon: g.lon }), g]);
+      near.sort((a, b) => a[0] - b[0]);
+      const bus = [], gmb = [];
+      for (const x of near) {
+        if (x[1].co === 'G') { if (gmb.length < GMB_SLOTS) gmb.push(x); }
+        else if (bus.length < BUS_SLOTS) bus.push(x);
+        if (bus.length >= BUS_SLOTS && gmb.length >= GMB_SLOTS) break;
+      }
+      return bus.concat(gmb).sort((a, b) => a[0] - b[0]);
+    };
+    const nearMe = nearPick(origin);
+    const nearDest = nearPick(destPt);
 
     // walking routes are the slow part; cap the whole batch and fall back to a straight-line detour
     const walkBatch = async (from, list) => {
@@ -1782,21 +1813,43 @@
     if (!board.size || !alight.size) return { direct: [], transfer: [] };
 
     const night = new Date().getHours() < 5 || new Date().getHours() >= 23;
-    /* 通宵線（N／NA）日頭唔建議；小巴暫唔入轉車方案；機場線（A／E／NA）由 prefs.airportLines 開關，
-       但「目的地本身就係機場／口岸／博覽館」例外，照計 */
+    /* 通宵線（N／NA）日頭唔建議；機場線（A／E／NA）由 prefs.airportLines 開關，
+       但「目的地本身就係機場／口岸／博覽館」例外，照計。
+       小巴（co='G'）由 v213 起入 planner（每端點 4 個位，見上）。 */
     const airportOk = prefs.airportLines || destIsAirport();
-    const usable = ROUTES.filter(r => r.co !== 'G'
-      && (night || !/^NA?\d/i.test(r.r))
+    const usable = ROUTES.filter(r =>
+      (night || !/^NA?\d/i.test(r.r))
       && (airportOk || !isAirportLine(r.r)));
 
+    /* 候選線由倒排索引攞：只有「有站落入 board／alight 站群組」嘅線才入 cand（唔再全掃）。
+       bs = 起點附近嘅站序、as = 終點附近嘅站序。 */
+    const idx = plannerIndex();
+    const usableSet = new Set(usable);
+    const cand = new Map();                       // route → { r, bs, as }
+    const addHit = (keys, field) => {
+      for (const k of keys) {
+        for (const [r, n] of (idx.get(k) || [])) {
+          if (!usableSet.has(r)) continue;
+          let c = cand.get(r);
+          if (!c) cand.set(r, c = { r, bs: [], as: [] });
+          c[field].push(n);
+        }
+      }
+    };
+    addHit(board.keys(), 'bs');
+    addHit(alight.keys(), 'as');
+    const cands = [...cand.values()].sort((x, y) => plannerOrder(x.r) - plannerOrder(y.r));
+
     const out = [];
-    for (const r of usable) {
-      let b = -1;
-      for (let n = 0; n < r.p.length; n++) if (board.has(gkey(r.p[n]))) { b = n; break; }
-      if (b < 0) continue;
+    for (const c of cands) {
+      const r = c.r;
+      if (!c.bs.length || !c.as.length) continue;
+      let b = Infinity;
+      for (const n of c.bs) if (n < b) b = n;
+      if (b === Infinity) continue;
       let a = -1, aBest = Infinity;
-      for (let n = b + 1; n < r.p.length; n++) {
-        if (!alight.has(gkey(r.p[n]))) continue;
+      for (const n of c.as) {
+        if (n <= b) continue;
         const st = STOPS[r.p[n]];
         const d = (st && st[4]) ? dist({ lat: st[4], lon: st[5] }, destPt) : Infinity;
         if (d < aBest) { aBest = d; a = n; }
@@ -1824,12 +1877,12 @@
 
     /* ---- one interchange: A → transfer stop → B ---- */
     const fwd = new Map(), back = new Map();
-    for (const r of usable) {
+    for (const c of cands) {
+      const r = c.r;
       let bi = -1;
-      for (let n = 0; n < r.p.length; n++) if (board.has(gkey(r.p[n]))) { bi = n; break; }
+      for (const n of c.bs) if (bi < 0 || n < bi) bi = n;
       let ai = -1, aiBest = Infinity;
-      for (let n = 0; n < r.p.length; n++) {
-        if (!alight.has(gkey(r.p[n]))) continue;
+      for (const n of c.as) {
         const st = STOPS[r.p[n]];
         const d = (st && st[4]) ? dist({ lat: st[4], lon: st[5] }, destPt) : Infinity;
         if (d < aiBest) { aiBest = d; ai = n; }
