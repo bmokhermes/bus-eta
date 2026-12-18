@@ -8,6 +8,9 @@
   /* 收藏星／釘：未選用 --ink2（跟 skin），已選用語意金色（唔跟主題） */
   --star-on:#f5b301;
   --badge-bg:#fff;      /* 路線號 badge 底：永遠白底，dark mode 都讀得清品牌墨色 */
+  --danger:#b3261e; --danger-soft:#fdeceb;
+  --sim-bg:#fff6d8; --sim-line:#efd9a6; --sim-fg:#a3473f;
+  --paid:#b4531a; --ok:#0a7d4f;
   --sticky-shadow:0 10px 14px -12px rgba(16,32,44,.55);   /* 貼頂區底邊陰影 */
   /* 營運商顏色 tokens：.co（公司 chip）同 .badge（路線號 badge）共用，maintenance 只改呢度 */
   --co-kmb:#e2231a; --co-kmb-on:#fff; --co-kmb-ink:#b3160f;
@@ -20,6 +23,9 @@
 @media (prefers-color-scheme: dark){
   :root{ --bg:#101418; --card:#171d23; --ink:#eef3f7; --ink2:#93a1ae; --line:#252e37;
          --accent:#3ad4e6; --accent-ink:#3ad4e6; --accent-soft:#0f2f36; --warn:#e79a63;
+         --danger:#ff9d95; --danger-soft:#4a1f1c;
+         --sim-bg:#3a2c10; --sim-line:#6b5320; --sim-fg:#e6b3aa;
+         --paid:#e79a63; --ok:#3fb97f;
          --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3); }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -200,8 +206,8 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .jrow3{margin-top:3px; font-size:12px; color:var(--ink2); font-variant-numeric:tabular-nums}
 .njcard .pin{align-self:center; width:auto; min-width:24px; padding:0 14px; text-align:center}
 /* 跳轉後嘅短暫提示：用紅色字＋左邊紅線，避免同「已收藏／目前站」嘅 accent 底色混淆 */
-.statichit.flash{box-shadow:inset 3px 0 0 #d64545}
-.statichit.flash .n, .statichit.flash .n *{color:#d64545 !important}
+.statichit.flash{box-shadow:inset 3px 0 0 var(--danger)}
+.statichit.flash .n, .statichit.flash .n *{color:var(--danger) !important}
 .linkish{flex:1; min-width:0; background:none; border:0; text-align:left; color:var(--ink); font-size:15px; padding:12px 0; cursor:pointer}
 .triplink{cursor:pointer}
 .ghead{display:flex; align-items:center; gap:10px; padding:13px 8px 5px; border-top:1px solid var(--line)}
@@ -229,10 +235,9 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .switch.on i{transform:translateX(18px)}
 .rowlink{cursor:pointer}
 .row.hl{background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent)}
-.offtag{font-size:11px;font-weight:700;color:#b3261e;background:#fdeceb;border-radius:6px;padding:1px 6px;white-space:nowrap}
+.offtag{font-size:11px;font-weight:700;color:var(--danger);background:var(--danger-soft);border-radius:6px;padding:1px 6px;white-space:nowrap}
 .offtag.sm{font-size:9.5px;padding:0 4px;margin-left:4px;vertical-align:1px;font-weight:600}
 .hit.off{opacity:.62}
-@media (prefers-color-scheme: dark){ .offtag{background:#4a1f1c;color:#ff9d95} }
 .rowlink:active{background:var(--accent-soft)}
 .dur{
   flex:0 0 auto; min-width:58px; display:flex; flex-direction:column; align-items:flex-end; gap:1px;
@@ -383,15 +388,10 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .jhead .chips{flex-wrap:wrap;justify-content:flex-end}
 .numinput{width:78px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);
   color:var(--ink);font:inherit;font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
-.simcard{background:#fff6d8;border-color:#efd9a6}
-.simcard .setlabel{color:#b3261e}
-.simcard .meta{color:#a3473f}
-.simcard .pill{background:#fff;color:#b3261e;border-color:#e7b7b3}
-@media (prefers-color-scheme: dark){
-  .simcard{background:#3a2c10;border-color:#6b5320}
-  .simcard .setlabel{color:#ffb4a8}
-  .simcard .meta{color:#e6b3aa}
-}
+.simcard{background:var(--sim-bg);border-color:var(--sim-line)}
+.simcard .setlabel{color:var(--danger)}
+.simcard .meta{color:var(--sim-fg)}
+.simcard .pill{background:#fff;color:var(--danger);border-color:var(--sim-line)}
 .jsteps::before{left:89px}
 /* rail lives inside the marker column: cannot overlap the clock column at any font size */
 .jsteps::before{display:none!important}
@@ -431,9 +431,9 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .tripcard .setrow{padding:8px 14px}
 .tripcard .setlabel{font-size:14px}
 .tripcard .meta{font-size:11.5px;margin-top:1px}
-.tripcard .meta.simtag{color:#d33;font-weight:600}
+.tripcard .meta.simtag{color:var(--danger);font-weight:600}
 /* P8 洗手間：模擬位置紅字（同 P5） */
-.meta .simtag{color:#d33;font-weight:600}
+.meta .simtag{color:var(--danger);font-weight:600}
 /* P5 終點附近嘅站：收窄行高 */
 #dout .pairhit{padding:0}
 #dout .pairhit .t{padding:6px 12px}
@@ -481,8 +481,12 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 #plist .pairhit .t .pfee{font-size:11.5px; opacity:.85}
 
 select.numinput{font-size:14px;padding:6px 8px;min-width:96px}
-.paidtag{font-weight:600;color:#b4531a}
-.paidtag.free{color:#0a7d4f}
+.paidtag{font-weight:600;color:var(--paid)}
+.paidtag.free{color:var(--ok)}
+.setrow-flex{display:flex;gap:6px;align-items:center}
+.retryrow{text-align:center;padding:0 0 14px}
+.note-pad{padding:4px 16px 8px}
+.mt8{margin-top:8px}
 
 /* ---- 撳落去要有反應 + 鍵盤焦點（原本只有 :active 縮放，列表同 icon 掣零回饋） ---- */
 .hit:active, .row.rowlink:active, .jcard:active, .hist .hgo:active, .hist .hx:active{
@@ -512,8 +516,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .gapw{display:inline-block; width:4px}
 .row .sub.wrap{white-space:normal; overflow:visible; line-height:1.35}
 .stag{display:inline-block; font-size:10.5px; font-weight:700; color:var(--ink2); background:var(--line); border-radius:6px; padding:1px 5px; margin-right:4px; white-space:nowrap; vertical-align:1px}
-.stag.off{color:#b3261e; background:#fdeceb}
-@media (prefers-color-scheme: dark){ .stag.off{color:#ff9d95; background:#4a1f1c} }
+.stag.off{color:var(--danger); background:var(--danger-soft)}
 
 /* 九天天氣預報（#/weather） */
 .wx{cursor:pointer}

@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v219';
+  const BUILD = 'v220';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -2611,37 +2611,40 @@
         <div class="setrow">
           <div class="grow"><div class="setlabel">步行速度</div>
             <div class="meta">米／秒，用嚟計步行時間（預設 1.0，行得快可以調高）</div></div>
-          <input id="walkspeed" class="numinput" type="number" inputmode="decimal" step="0.05" min="0.2" max="2" value="${Number(prefs.walkSpeed) || 1.0}">
+          <div class="setrow-flex">
+            <input id="walkspeed" class="numinput" type="number" inputmode="decimal" step="0.05" min="0.2" max="2" aria-label="步行速度（米／秒）" value="${Number(prefs.walkSpeed) || 1.0}">
+            <button class="pill" id="ws-reset">預設</button>
+          </div>
         </div>
         <div class="setrow">
           <div class="grow"><div class="setlabel">起點 → 第一個站 步行上限</div>
             <div class="meta">米（預設 1000，可調 200–3000）。超出嘅站唔會做上車站</div></div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <input id="boardm" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="3000" value="${Number(prefs.boardM) || 1000}">
+          <div class="setrow-flex">
+            <input id="boardm" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="3000" aria-label="上車步行上限（米）" value="${Number(prefs.boardM) || 1000}">
             <button class="pill" id="bm-reset">預設</button>
           </div>
         </div>
         <div class="setrow">
           <div class="grow"><div class="setlabel">最後一個站 → 目的地 步行上限</div>
             <div class="meta">米（預設 1000，可調 200–3000）。超出嘅站唔會做落車站</div></div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <input id="alightm" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="3000" value="${Number(prefs.alightM) || 1000}">
+          <div class="setrow-flex">
+            <input id="alightm" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="3000" aria-label="落車步行上限（米）" value="${Number(prefs.alightM) || 1000}">
             <button class="pill" id="am-reset">預設</button>
           </div>
         </div>
         <div class="setrow">
           <div class="grow"><div class="setlabel">轉車站配對半徑</div>
             <div class="meta">米（預設 500）。同一個半徑範圍內嘅月台當同一個轉車站，細啲更嚴、大啲更容易配對</div></div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <input id="interchangem" class="numinput" type="number" inputmode="numeric" step="50" min="100" max="1500" value="${Number(prefs.interchangeM) || 500}">
+          <div class="setrow-flex">
+            <input id="interchangem" class="numinput" type="number" inputmode="numeric" step="50" min="100" max="1500" aria-label="轉車配對半徑（米）" value="${Number(prefs.interchangeM) || 500}">
             <button class="pill" id="ic-reset">預設</button>
           </div>
         </div>
         <div class="setrow">
           <div class="grow"><div class="setlabel">地名搜尋半徑</div>
             <div class="meta">米（預設 450，可調 200–1500）。打「尖沙咀」「樂富」呢類地名時，站名以外方圓幾多米內嘅站都當同一區——細啲更準，大啲更容易搵到路線</div></div>
-          <div style="display:flex;gap:6px;align-items:center">
-            <input id="placem" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="1500" value="${Number(prefs.placeM) || 450}">
+          <div class="setrow-flex">
+            <input id="placem" class="numinput" type="number" inputmode="numeric" step="50" min="200" max="1500" aria-label="地名搜尋半徑（米）" value="${Number(prefs.placeM) || 450}">
             <button class="pill" id="pm-reset">預設</button>
           </div>
         </div>
@@ -2715,6 +2718,10 @@
       prefs.walkSpeed = v;
       wsIn.value = v;
       writePrefs();
+    };
+    const wsReset = document.getElementById('ws-reset');
+    if (wsReset) wsReset.onclick = () => {
+      prefs.walkSpeed = 1.0; writePrefs(); renderSettings();
     };
   }
 
@@ -2820,7 +2827,7 @@
       });
     };
     const offlineNote = '<div class="hint">網上地址搜尋連唔到，以下係巴士站名匹配。</div>'
-      + '<div style="text-align:center;padding:0 0 14px"><button class="pill" id="retry">再試</button></div>';
+      + '<div class="retryrow"><button class="pill" id="retry">再試</button></div>';
     const wireRetry = () => {
       const b = document.getElementById('retry');
       if (b) b.onclick = () => q.dispatchEvent(new Event('input'));
@@ -2879,7 +2886,7 @@
           if (own) { out.innerHTML = simBar() + hitsHtml([own]) + offlineNote; wireHits([own]); }
           else {
             out.innerHTML = simBar() + '<div class="empty"><b>搵地址失敗</b>網絡連唔到；可以打站名（例：樂富邨）或者撳再試。</div>'
-              + '<div style="text-align:center;padding:0 0 14px"><button class="pill" id="retry">再試</button></div>';
+              + '<div class="retryrow"><button class="pill" id="retry">再試</button></div>';
           }
           wireRetry();
         }
@@ -3061,7 +3068,7 @@
     let note = '';
     if (here && list.length < 5) {                       // fallback：附近太少就出最近 10 個
       list = all.slice(0, 10);
-      note = '<div class="meta" style="padding:4px 16px 8px">2 公里內少於 5 個，以下係最近嘅 10 個</div>';
+      note = '<div class="meta note-pad">2 公里內少於 5 個，以下係最近嘅 10 個</div>';
     }
     if (!list.length) { listBox.innerHTML = '<div class="empty">搵唔到洗手間資料。</div>'; return; }
 
@@ -3607,7 +3614,7 @@
       }).join('')}</div>`
       : `<div class="notice"><b>冇一條線同時停「${tokens.map(esc).join('、')}」</b><br>
           可能兩個地方之間要轉車。<br>
-          <button class="pill" id="pairdest" style="margin-top:8px">用路線規劃搵轉車</button></div>`;
+          <button class="pill mt8" id="pairdest">用路線規劃搵轉車</button></div>`;
 
     const stopsHtml = stopGroups.map((gs, i) => gs.length
       ? `<div class="sec-title">${esc(tokens[i])} <span class="sechint">車站 ${gs.length}</span></div>
