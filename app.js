@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v215';
+  const BUILD = 'v216';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -553,7 +553,10 @@
   }
 
   function chips(row) {
-    if (!row.etas.length) return `<span class="eta none" title="${esc(row.rmk || '暫無班次')}">—</span>`;
+    if (!row.etas.length) {
+      const st = window.Eta ? Eta.statusFor(row) : { kind: 'none', short: '—', label: '暫無班次', title: row.rmk || '暫無班次' };
+      return `<span class="eta none eta-${st.kind}" title="${esc(st.title)}" aria-label="${esc(st.label)}">${esc(st.short)}</span>`;
+    }
     const out = [], seen = new Set();
     for (const e of row.etas) {
       const m = Math.round((new Date(e.eta).getTime() - Date.now()) / 60000);
@@ -2718,6 +2721,7 @@
       <div class="backline"><button id="back">‹ 返回</button><span class="t">路線規劃</span></div>
       <div class="searchbox">
         <input id="dq" type="search" placeholder="地址（例：三陂坊 荃灣）｜/…/ 正則站名｜測試：[荔景] 掃管笏" autocomplete="off" enterkeyhint="search">
+        <button class="pill" id="dgo" type="button">搜尋</button>
       </div>
       <div id="dout"></div>`;
     const q = document.getElementById('dq');
@@ -2819,7 +2823,7 @@
       if (b) b.onclick = () => q.dispatchEvent(new Event('input'));
     };
 
-    q.oninput = () => {
+    const runDestSearch = immediate => {
       clearTimeout(timer2);
       destSeq++;                                       // 慢咗返嚟嘅舊 request 一律作廢
       const term0 = q.value.trim();
@@ -2876,8 +2880,11 @@
           }
           wireRetry();
         }
-      }, 600);
+      }, immediate ? 0 : 600);
     };
+    q.oninput = () => runDestSearch(false);
+    const dgo = document.getElementById('dgo');
+    if (dgo) dgo.onclick = () => runDestSearch(true);
 
     idleSearch();
   }
