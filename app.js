@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v216';
+  const BUILD = 'v217';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1145,7 +1145,7 @@
           <span class="dest">${esc(labels(r).o)} → ${esc(labels(r).d)}
             <div class="sub wrap"${line || n ? ` title="${esc((line || '') + (n ? ' · 最近 ' + n.name + ' ' + fmtDist(n.d) : ''))}"` : ''}>${tags}${tags ? ' ' : ''}${esc((line || (r.p.length + ' 個站')).replace(' · 約 ', ' · '))}</div></span>
           <span class="etas"><span class="dist">${n ? fmtDist(n.d) : ''}</span></span>
-          <button class="pin on" data-rstar="${esc(r.k)}" aria-label="移除路線">★</button>
+          <button class="pin on" data-rstar="${esc(r.k)}" aria-pressed="true" aria-label="移除路線">★</button>
         </li>`;
       }).join('')}</ul>
     </div>` : '';
@@ -1191,7 +1191,7 @@
       <span class="badge ${COC[g.co]}">${esc(t.r)}</span>
       <span class="dest">${prefs.swapTrip ? esc(g.name) : '往 ' + esc(t.dest || g.name)}<div class="sub">${prefs.swapTrip ? '往 ' + esc(t.dest || g.name) : esc(g.name)}</div></span>
       <span class="etas">…</span>
-      <button class="pin on" data-untrip="${n}" aria-label="移除">★</button>
+      <button class="pin on" data-untrip="${n}" aria-pressed="true" aria-label="移除">★</button>
     </li>`;
   }
 
@@ -1201,7 +1201,7 @@
       <span class="arrow">${t.d === 'O' ? '→' : '←'}</span>
       <span class="dest">${prefs.swapTrip ? esc(g.name) : esc(t.dest || '')}<div class="sub">${prefs.swapTrip ? esc(t.dest || '') : esc(g.name)}</div></span>
       <span class="etas">…</span>
-      <button class="pin on" data-untrip="${n}" aria-label="移除">★</button>
+      <button class="pin on" data-untrip="${n}" aria-pressed="true" aria-label="移除">★</button>
     </li>`;
   }
 
@@ -1307,6 +1307,18 @@
         ul.innerHTML = '<li class="row"><span class="dest warn">未能取得資料，請檢查網絡</span></li>';
       }
     }));
+  }
+
+  let _srText = '', _srTimer = null;
+  /** 讀屏播報：內容冇變就唔重讀；自動刷新（15 秒）唔經 announce，唔好打斷讀屏用戶。 */
+  function announce(text) {
+    if (!text || text === _srText) return;
+    _srText = text;
+    clearTimeout(_srTimer);
+    _srTimer = setTimeout(() => {
+      const el = document.getElementById('sr-status');
+      if (el) el.textContent = text;
+    }, 300);
   }
 
   function stamp() {
@@ -1475,7 +1487,7 @@
           <span class="badge ${COC[r.co]}">${esc(r.route)}</span>
           <span class="dest">${esc(r.dest || '')}<div class="sub">${esc(CO[r.co])}${r.rmk ? ' · ' + esc(r.rmk) : ''}</div></span>
           <span class="etas">${chips(r)}</span>
-          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.route + '|' + r.dir)}" data-gk="${esc(g.key)}" data-dest="${esc(r.dest || '')}" aria-label="收藏班次">★</button>
+          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.route + '|' + r.dir)}" data-gk="${esc(g.key)}" data-dest="${esc(r.dest || '')}" aria-pressed="${on}" aria-label="${on ? '取消收藏' : '收藏班次'}">★</button>
         </li>`;
       };
       /* 同一個站合併咗兩個方向嘅月台時，唔好兩邊撈埋一份清單 —— 分開兩段，
@@ -1512,7 +1524,7 @@
         }
         const head = (dir, n, ids) => `<li class="sechead" data-dir="${esc(dir)}">
             <span>${dir}</span><span class="sc-n">${n} 條線</span>
-            ${ids ? `<button class="pin sidesave-b${isStopSaved(g.key, ids) ? ' on' : ''}" data-side="${esc(ids.join(','))}" aria-label="收藏 ${esc(dir)} 方向">★</button>` : ''}
+            ${ids ? `<button class="pin sidesave-b${isStopSaved(g.key, ids) ? ' on' : ''}" data-side="${esc(ids.join(','))}" aria-pressed="${isStopSaved(g.key, ids)}" aria-label="收藏 ${esc(dir)} 方向">★</button>` : ''}
           </li>`;
         listHtml = [...buckets].filter(([dir, rs]) => rs.length && (!want || want === dir)).map(([dir, rs]) => {
           const side = sides.find(x => x.dir === dir);
@@ -1529,9 +1541,19 @@
           ev.stopPropagation();
           const ids = btn.dataset.side.split(',');
           toggleStop(g.key, ids);
-          btn.classList.toggle('on', isStopSaved(g.key, ids));
+          const savedNow = isStopSaved(g.key, ids);
+          btn.classList.toggle('on', savedNow);
+          btn.setAttribute('aria-pressed', String(savedNow));
         };
       });
+      try {
+        const r0 = rows[0];
+        const firstTxt = !r0 ? '暫時冇班次資料'
+          : (r0.etas.length
+              ? `最近 ${r0.route} ${Math.max(0, Math.round((new Date(r0.etas[0].eta).getTime() - Date.now()) / 60000))} 分鐘`
+              : `最近 ${r0.route} ${window.Eta ? Eta.statusFor(r0).label : '暫無班次'}`);
+        announce(`${g.name}：${rows.length} 條路線，${firstTxt}`);
+      } catch { /* announce 只係輔助，唔好拖垮列表 */ }
     } catch (e) {
       window.__busErr = String((e && e.stack) || e);
       ul.innerHTML = '<li class="row"><span class="dest warn">未能取得資料，請檢查網絡</span></li>';
@@ -3877,7 +3899,7 @@
           <span class="co num">${k + 1}</span>
           <button class="t linkish" data-g="${esc(g.key)}"><div class="n">${esc(g.name)}${!isVar && n === nearIdx ? ' <span class="nearest">最近</span>' : ''}${dm != null ? ` <span class="dist">${fmtDist(dm)}</span>` : ''}</div></button>
           ${isVar ? '' : `<span class="fare" data-fare-i="${n}"></span><span class="dur"><span data-dur="${n}">…</span><span class="from" data-from="${n}"></span></span>`}
-          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="收藏班次">★</button>
+          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-pressed="${on}" aria-label="${on ? '取消收藏' : '收藏班次'}">★</button>
         </div>`;
     }).join('');
     $view.innerHTML = `
@@ -3907,7 +3929,7 @@
             <span class="jrow2"><b>#${nearIdx + 1}</b><span class="jname">${esc(g.name)}</span><span class="jetas" id="njchips"></span></span>
             <span class="jrow3">${dm != null ? `距離 ${fmtDist(dm)}。` : ''}${wm ? `步行約 ${wm} 分鐘` : ''}</span>
           </button>
-          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="${on ? '移除班次收藏' : '收藏班次'}">★</button>
+          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-pressed="${on}" aria-label="${on ? '移除班次收藏' : '收藏班次'}">★</button>
         </div>`;
       })() : ''}
       ${spList.length ? `<div class="subtabs" id="rtvar">${['主線'].concat(spList.map(x => '特別班次 (' + (x.n || '特別') + ')')).map((lab, k) => `<button class="subtab${k === 0 ? ' on' : ''}" data-vi="${k - 1}">${esc(lab)}</button>`).join('')}</div>
