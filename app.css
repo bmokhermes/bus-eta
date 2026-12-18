@@ -7,6 +7,13 @@
   --accent:#0d97ab; --accent-ink:#08707f; --accent-soft:#e1f6fa; --warn:#b4531a;
   /* 收藏星／釘：未選用 --ink2（跟 skin），已選用語意金色（唔跟主題） */
   --star-on:#f5b301;
+  --badge-bg:#fff;      /* 路線號 badge 底：永遠白底，dark mode 都讀得清品牌墨色 */
+  /* 營運商顏色 tokens：.co（公司 chip）同 .badge（路線號 badge）共用，maintenance 只改呢度 */
+  --co-kmb:#e2231a; --co-kmb-on:#fff; --co-kmb-ink:#b3160f;
+  --co-ctb:#ffd400; --co-ctb-on:#12265f; --co-ctb-ink:#8a6400;
+  --co-gmb:#0a8f5b; --co-gmb-on:#fff; --co-gmb-ink:#07643f;
+  --co-nlb:#2b59a8; --co-nlb-on:#fff; --co-nlb-ink:#16367a;
+  --co-mtr:#8b4513; --co-mtr-on:#fff; --co-mtr-ink:#6b3410;
   --radius:16px; --shadow:0 1px 2px rgba(16,32,44,.06),0 8px 24px rgba(16,32,44,.06);
 }
 @media (prefers-color-scheme: dark){
@@ -270,17 +277,18 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .hit:first-of-type{border-radius:var(--radius) var(--radius) 0 0}
 .hit:last-of-type{border-bottom:0; border-radius:0 0 var(--radius) var(--radius)}
 .hit .co{font-size:11px; font-weight:700; padding:3px 7px; border-radius:6px; background:var(--accent-soft); color:var(--accent-ink); white-space:nowrap}
-/* 九巴 red / 城巴 yellow, on chips and route badges */
-.co.gmb{background:#0a8f5b; color:#fff}
-.co.kmb{background:#e2231a; color:#fff}
-.co.ctb{background:#ffd400; color:#12265f}
-.co.nlb{background:#2b59a8; color:#fff}
-.co.mtr{background:#8b4513; color:#fff}
-.badge.kmb{background:#fff; color:#111; border:1.5px solid #e2231a; padding:4px 7px}
-.badge.ctb{background:#ffd400; color:#12265f; border:1.5px solid #ffd400; padding:4px 7px}
-.badge.gmb{background:#fff; color:#07643f; border:1.5px solid #0a8f5b; padding:4px 7px}
-.badge.nlb{background:#fff; color:#16367a; border:1.5px solid #2b59a8; padding:4px 7px}
-.badge.mtr{background:#fff; color:#6b3410; border:1.5px solid #8b4513; padding:4px 7px}
+/* 公司 chip（實色）＋ 路線號 badge（白底 + 品牌色框字），全部用 --co-* tokens，
+   所有營運商同一個模板；新公司只需加一組 token。 */
+.co.gmb{background:var(--co-gmb); color:var(--co-gmb-on)}
+.co.kmb{background:var(--co-kmb); color:var(--co-kmb-on)}
+.co.ctb{background:var(--co-ctb); color:var(--co-ctb-on)}
+.co.nlb{background:var(--co-nlb); color:var(--co-nlb-on)}
+.co.mtr{background:var(--co-mtr); color:var(--co-mtr-on)}
+.badge.kmb{background:var(--badge-bg); color:var(--co-kmb-ink); border:1.5px solid var(--co-kmb)}
+.badge.ctb{background:var(--badge-bg); color:var(--co-ctb-ink); border:1.5px solid var(--co-ctb)}
+.badge.gmb{background:var(--badge-bg); color:var(--co-gmb-ink); border:1.5px solid var(--co-gmb)}
+.badge.nlb{background:var(--badge-bg); color:var(--co-nlb-ink); border:1.5px solid var(--co-nlb)}
+.badge.mtr{background:var(--badge-bg); color:var(--co-mtr-ink); border:1.5px solid var(--co-mtr)}
 .hit .t{flex:1; min-width:0}
 .hit .t .n{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .hit .t .s{font-size:12px; color:var(--ink2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
@@ -440,6 +448,9 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .tabs .tab:active{opacity:.65}
 /* 分頁內嘅子分類（車種等） */
 .subtabs{display:flex; gap:6px; padding:0 14px 12px}
+/* P4 主線／特別班次 switcher：同捷徑卡一齊貼頂（top 由 JS 量 sticktop 高度） */
+.stickvar{position:sticky; top:var(--var-top, 60px); z-index:12; background:var(--bg); padding-top:6px}
+
 .subtab{background:none; border:1px solid var(--line); border-radius:999px; padding:5px 13px;
   font:inherit; font-size:12.5px; font-weight:600; color:var(--ink2); cursor:pointer}
 .subtab.on{background:var(--accent-soft); border-color:transparent; color:var(--accent-ink); font-weight:700}

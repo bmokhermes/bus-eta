@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v205';
+  const BUILD = 'v206';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3352,7 +3352,7 @@
     const o = opts || {};
     const e = schedOf(r), day = Sched.dayType();
     const line = r.co === 'G' ? gmbLine(r) : schedText(e, day);
-    const chips = kindTag(r) + Sched.tags(e, day).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
+    const chips = kindTag2(r) + Sched.tags(e, day).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
 
     /* Template B（v143）：共同資料（路線、tag、班次）先出，上車站放最底一行，
        站名靠左、距離＋步行時間靠右對齊（tabular），同兩地搜尋嘅上車／落車 block 一致。 */
@@ -3748,7 +3748,7 @@
       <div class="card rtcard">
         <div class="card-h"><div class="grow">
           <h2><span class="badge ${COC[r.co]}">${esc(r.r)}</span><span class="rttext">${esc(labels(r).o)} → ${esc(labels(r).d)}</span></h2>
-          <div class="meta rmeta"><span id="total">${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)}</span><span id="fareline"></span></div>
+          <div class="meta rmeta"><span id="total">${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag2(r)}</span><span id="fareline"></span></div>
           ${(schTags || schLine) ? `<div class="meta sched rmeta" id="rtsched">${schTags}${schLine ? `<span class="sched-txt">${esc(schLine)}</span>` : ''}</div>` : ''}
         </div>
         <button class="star ${isRouteSaved(r.k) ? 'on' : ''}" data-rstar="${esc(r.k)}" aria-label="${isRouteSaved(r.k) ? '移除路線' : '收藏路線'}">★</button></div>
@@ -3768,7 +3768,7 @@
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="${on ? '移除班次收藏' : '收藏班次'}">★</button>
         </div>`;
       })() : ''}
-      ${spList.length ? `<div class="subtabs" id="rtvar">${['主線'].concat(spList.map(x => x.n || '特別班次')).map((lab, k) => `<button class="subtab${k === 0 ? ' on' : ''}" data-vi="${k - 1}">${esc(lab)}</button>`).join('')}</div>
+      ${spList.length ? `<div class="subtabs" id="rtvar">${['主線'].concat(spList.map(x => '特別班次 (' + (x.n || '特別') + ')')).map((lab, k) => `<button class="subtab${k === 0 ? ' on' : ''}" data-vi="${k - 1}">${esc(lab)}</button>`).join('')}</div>
       <div class="meta rtnote" id="rtvarnote" hidden></div>` : ''}
       <div class="group" id="rtgroup">${rowsHtml(mainItems, false)}</div>`;
     document.getElementById('back').onclick = () => history.back();
@@ -3833,6 +3833,7 @@
       row.classList.add('flash');          // 留住；離開呢一頁（或轉路線）才清
     };
     applyP4StickyTop();
+    applyP4VarSticky();
     if (p4Flash.k === r.k && p4Flash.n >= 0) {
       const fr = $view.querySelector(`.statichit[data-row="${p4Flash.n}"]`);
       if (fr) fr.classList.add('flash');   // 手動更新／重畫之後都仲見到
@@ -3987,6 +3988,24 @@
   }
 
   /** P4：返回列＋路線卡＋最近站捷徑卡一齊凍結喺頂 bar 下面，站列自己捲。 */
+  /** 主線／特別班次 chips 亦貼頂：包一層 .stickvar，top = topbar + .sticktop 高度 */
+  function applyP4VarSticky() {
+    const box = $view.querySelector('#rtvar');
+    if (!box || box.parentNode.classList.contains('stickvar')) return;
+    const note = $view.querySelector('#rtvarnote');
+    const wrap = document.createElement('div');
+    wrap.className = 'stickvar';
+    box.parentNode.insertBefore(wrap, box);
+    wrap.appendChild(box);
+    if (note) wrap.appendChild(note);
+    const setTop = () => {
+      const stick = $view.querySelector('.sticktop');
+      wrap.style.setProperty('--var-top', Math.round(p4TopbarPx() + (stick ? stick.getBoundingClientRect().height : 0)) + 'px');
+    };
+    setTop();
+    window.addEventListener('resize', setTop, { once: true });
+  }
+
   function applyP4StickyTop() {
     p4TopbarPx();
     const back = $view.querySelector('.backline');
@@ -4020,7 +4039,7 @@
       if (totalEl) {
         const total = Math.round(mins[mins.length - 1]);
         const rest = hIdx >= 0 ? Math.round(mins[mins.length - 1] - mins[hIdx]) : null;
-        totalEl.innerHTML = `${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag(r)} · 全程約 <b>${total} 分</b>`
+        totalEl.innerHTML = `${esc(CO[r.co])}${r.b === 'O' ? '' : ' · 反方向'}${kindTag2(r)} · 全程約 <b>${total} 分</b>`
           + (rest != null ? ` · 由呢站去總站約 <b>${rest} 分</b>` : '');
       }
     };
@@ -4089,6 +4108,15 @@
     return { k: 'regular', label: '' };
   }
   const kindTag = r => { const t = routeKind(r).label; return t ? ` <span class="ktag">${esc(t)}</span>` : ''; };
+
+  /** 班次表已經標咗「繁忙時間」就唔再出舊 kindTag（避免「繁忙時間 早上繁忙時間」重複） */
+  function kindTag2(r) {
+    try {
+      const t = Sched.tags(schedOf(r), Sched.dayType()) || [];
+      if (t.some(x => /繁忙時間/.test(x))) return '';
+    } catch { /* 冇班次表就用返 kindTag */ }
+    return kindTag(r);
+  }
 
   /* ---------- 路線正確性自測（P7：#/selftest） ----------------------------------
      結構檢查（有冇直達 / 有冇轉車）係穩定嘅；「而家開唔開」取決於實時 ETA。 */

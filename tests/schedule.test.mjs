@@ -71,7 +71,7 @@ test('spread() exposes the headway range for a tooltip', () => {
 test('tags() reports 循環線 and variant count', () => {
   assert.deepEqual(Sched.tags(map.get('K|10')), ['循環線', '只限平日']);   // fixture 只有平日
   assert.deepEqual(Sched.tags(map.get('K|87D')), []);              // 多走線唔等於特別班次（v205）
-  assert.deepEqual(Sched.tags(map.get('C|962')), ['特別班次', '早上繁忙時間']);   // 有 sp（經掃管笏，平日 3 班）
+  assert.deepEqual(Sched.tags(map.get('C|962')), ['含特別班次', '早上繁忙時間']);   // 有 sp（經掃管笏，平日 3 班）
   assert.deepEqual(Sched.tags(map.get('C|962X')), []);
   assert.deepEqual(Sched.tags(null), []);
 });
@@ -83,11 +83,11 @@ test('tags(entry, day) flags peak windows, weekday-only and 今日唔服務', ()
   assert.deepEqual(Sched.tags(e, 'su'), ['今日唔服務']);
   // 有 sp（特別班次走線）才標 特別班次
   const e2 = { nv: 1, wk: [350, 515, 9], sa: [350, 510, 12], sp: [{ n: '經掃管笏', b: 'I', wk: [1110, 1150, 20] }] };
-  assert.deepEqual(Sched.tags(e2, 'wk'), ['特別班次', '早上繁忙時間']);
+  assert.deepEqual(Sched.tags(e2, 'wk'), ['含特別班次', '早上繁忙時間']);
   // 只限平日（星期六日都冇）
   assert.deepEqual(Sched.tags({ wk: [360, 1200, 10] }, 'wk'), ['只限平日']);
   // 黃昏才開
-  assert.deepEqual(Sched.tags({ wk: [1110, 1150, 20], sa: [1110, 1150, 20], su: [1110, 1150, 20] }, 'wk'), ['黃昏繁忙時間']);
+  assert.deepEqual(Sched.tags({ wk: [1110, 1150, 20], sa: [1110, 1150, 20], su: [1110, 1150, 20] }, 'wk'), ['傍晚繁忙時間']);
   assert.deepEqual(Sched.tags(null, 'wk'), []);
 });
 
@@ -107,7 +107,7 @@ test('forDir() picks the variant matching the travel direction', () => {
 test('label() renders a second service window (962 回程 06:00–08:35、18:30–19:10)', () => {
   const e = { wk: [360, 515, 20, 20, 25, 1110, 1150] };
   assert.equal(Sched.label(e, 'wk'), '平日 06:00–08:35、18:30–19:10 · 約 20 分鐘');
-  assert.deepEqual(Sched.tags(e, 'wk'), ['繁忙時間', '只限平日']);   // fixture 只有平日
+  assert.deepEqual(Sched.tags(e, 'wk'), ['傍晚繁忙時間', '只限平日']);   // fixture 只有平日
 });
 
 test('forDir() prefers the b field (coordinate-assigned direction) over names', () => {
