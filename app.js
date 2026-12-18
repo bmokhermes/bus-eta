@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v214';
+  const BUILD = 'v215';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -2924,8 +2924,8 @@
     return '';
   }
 
-  /* ---------- 附近（#/toilet，P8）：洗手間 ｜ 持牌食肆 ｜ 泊車 ---------- */
-  let nearTab = 'toilet';                              // 'toilet' | 'food' | 'parking'
+  /* ---------- 附近（#/toilet，P8）：洗手間 ｜ 持牌食肆 ｜ 泊車 ｜ 加油站 ---------- */
+  let nearTab = 'toilet';                              // 'toilet' | 'food' | 'parking' | 'fuel'
   let FOOD_ROWS = null, foodLoading = null, fqTimer = null;
 
   async function loadFood() {
@@ -2939,7 +2939,7 @@
     return foodLoading;
   }
 
-  const SEG_ORDER = ['toilet', 'food', 'parking'];
+  const SEG_ORDER = ['toilet', 'food', 'parking', 'fuel'];
   let segPrev = 'toilet';                              // 上一次嘅分頁（用嚟做 rubber 動畫起點）
 
   const segBar = () => `<div class="tabs rtabs" role="tablist">
@@ -2947,6 +2947,7 @@
       <button class="tab${nearTab === 'toilet' ? ' on' : ''}" data-seg="toilet" role="tab" aria-selected="${nearTab === 'toilet'}">洗手間</button>
       <button class="tab${nearTab === 'food' ? ' on' : ''}" data-seg="food" role="tab" aria-selected="${nearTab === 'food'}">食肆</button>
       <button class="tab${nearTab === 'parking' ? ' on' : ''}" data-seg="parking" role="tab" aria-selected="${nearTab === 'parking'}">泊車</button>
+      <button class="tab${nearTab === 'fuel' ? ' on' : ''}" data-seg="fuel" role="tab" aria-selected="${nearTab === 'fuel'}">加油站</button>
     </div>`;
 
   /* Rubber segmented control（React Bits 嘅 rubber-segment 做法，純 CSS/JS 版）：
@@ -3035,6 +3036,7 @@
     const body = document.getElementById('nearbody');
     if (nearTab === 'food') return renderFood(body, here, simTag);
     if (nearTab === 'parking') return renderParking(body, here, simTag);
+    if (nearTab === 'fuel') return renderFuel(body, here, simTag);
     return renderToiletList(body, here, simTag);
   }
 
@@ -3323,6 +3325,68 @@
       const foot = document.getElementById('pfoot');
       if (foot) foot.innerHTML = `空位資料：${esc(parkClock(parkVacAt))} 由運輸署／數字政策辦公室開放數據取得${parkVacErr ? '（連唔到更新，顯示上次結果）' : ''} · 位置資料手動更新`;
     }, 60000);
+  }
+
+  /* 加油站：本機 snapshot（data/fuel.json，消費者委員會「油價資訊通」油站資料）*/
+  let FUEL_ROWS = null, fuelLoading = null, fuelMode = 'all';
+
+  async function loadFuel() {
+    if (FUEL_ROWS) return FUEL_ROWS;
+    if (!fuelLoading) {
+      fuelLoading = fetch('./data/fuel.json')
+        .then(r => (r.ok ? r.json() : []))
+        .then(raw => (FUEL_ROWS = (window.Fuel ? Fuel.parse(raw) : [])))
+        .catch(() => (FUEL_ROWS = []));
+    }
+    return fuelLoading;
+  }
+
+  async function renderFuel(box, here, simTag) {
+    /* 油種子分類（同泊車車種一樣）放喺卡片裏面 */
+    const fuelBar = () => `<div class="subtabs">${Fuel.FILTERS.map(([k, l]) =>
+      `<button class="subtab${fuelMode === k ? ' on' : ''}" data-fuel="${k}">${l}</button>`).join('')}</div>`;
+    box.innerHTML = `<div class="card"><div class="setrow"><div class="grow">
+        <div class="setlabel">${here ? '附近' : '全港'}加油站${here ? '（按直線距離）' : ''}</div>
+        <div class="meta">消費者委員會油價資訊通${simTag} · 手動更新資料</div>
+      </div></div>
+      ${fuelBar()}
+      </div>
+      <div id="glist"><div class="empty">載入加油站資料…</div></div>`;
+    box.querySelectorAll('[data-fuel]').forEach(b => b.onclick = () => { fuelMode = b.dataset.fuel; renderToilets(); });
+
+    const rows = await loadFuel();
+    const listBox = document.getElementById('glist');
+    if (!listBox) return;
+    if (!rows.length) { listBox.innerHTML = '<div class="empty">載入唔到加油站資料（離線未快取？）</div>'; return; }
+
+    const cur = Fuel.FILTERS.find(([k]) => k === fuelMode) || ['all', '全部'];
+    const fname = fuelMode === 'all' ? '' : cur[1];
+    const all = Fuel.rank(Fuel.filter(rows, fuelMode), here);
+    if (!all.length) { listBox.innerHTML = `<div class="empty">搵唔到${fname}加油站資料。</div>`; return; }
+
+    let list = here ? all.filter(r => r.m <= 3000).slice(0, 20) : all.slice(0, 20);
+    const fallback = here && list.length < 3;
+    if (fallback) list = all.slice(0, 10);
+
+    const petrol = rows.filter(r => r.fuels.includes('g')).length;
+    const lpg = rows.filter(r => r.fuels.includes('l')).length;
+    const note = fallback
+      ? `3 公里內少過 3 個${fname}加油站，以下係最近 ${list.length} 個`
+      : (here ? `最近 ${list.length} 個${fname}加油站`
+              : `全港 ${all.length} 個${fname}加油站${all.length > list.length ? `（只列前 ${list.length} 個）` : ''}`);
+    listBox.innerHTML = `<div class="sec-title">${note}</div>`
+      + `<div class="group">${list.map(r => `
+      <div class="hit pairhit">
+        <button class="t linkish" data-lat="${r.lat}" data-lon="${r.lon}">
+          <div class="n">${esc(r.name)}${r.m != null ? ` <span class="dist">${Fuel.fmtDist(r.m)}</span>` : ''}</div>
+          <div class="s fsub">${r.co ? `<span class="ftag">${esc(r.co)}</span>` : ''}${Fuel.fuelLabels(r.fuels).map(x => `<span class="ftag soft">${esc(x)}</span>`).join('')}${r.hours ? `<span class="ftag soft">${esc(r.hours)}</span>` : ''}${esc(r.addr)}</div>
+        </button>
+        <a class="mapbtn" href="https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lon}&travelmode=driving" target="_blank" rel="noopener">駕車</a>
+      </div>`).join('')}</div>`
+      + `<div class="hint">全港 ${rows.length} 個站（${petrol} 個有汽油、${lpg} 個有石油氣）· 資料：消費者委員會「油價資訊通」（手動快照）· 距離為直線</div>`;
+    listBox.querySelectorAll('[data-lat]').forEach(btn => btn.onclick = () => {
+      window.open(`https://www.google.com/maps/search/?api=1&query=${btn.dataset.lat},${btn.dataset.lon}`, '_blank', 'noopener');
+    });
   }
 
   /* ---------- search ---------- */
@@ -4149,7 +4213,7 @@
     ['P5', '路線規劃（地址→落車站）'],
     ['P6', '設定'],
     ['P7', '路線自測'],
-    ['P8', '附近（洗手間／持牌食肆／泊車）'],
+    ['P8', '附近（洗手間／持牌食肆／泊車／加油站）'],
     ['P9', '九天天氣預報'],
   ];
   const setPid = id => { const el = document.getElementById('pid'); if (el) el.textContent = id; };

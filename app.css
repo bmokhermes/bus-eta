@@ -460,6 +460,7 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
   background:var(--accent-soft); color:var(--accent-ink); margin-right:5px; white-space:nowrap}
 .ftag.soft{background:transparent; color:var(--ink2); border:1px solid var(--line); font-weight:600}
 #flist .pairhit .s.fsub{white-space:normal; line-height:1.5}
+#glist .pairhit .s.fsub{white-space:normal; line-height:1.5}
 
 /* ---- P8 泊車：車輛 filter + 空位徽章 ---- */
 
