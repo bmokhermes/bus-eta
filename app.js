@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v204';
+  const BUILD = 'v205';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -2830,7 +2830,8 @@
     const L = labels(r);
     const v = e.d && Sched.forDir(e, L.o, L.d, r.b);
     /* 走線物件本身冇 nv／cir（喺父 entry 度），要帶落去，否則「特別班次／循環線」標籤會消失 */
-    return v ? Object.assign({ nv: e.nv, cir: e.cir }, v) : e;
+    const sp = Array.isArray(e.sp) ? e.sp.filter(x => !x.b || x.b === r.b) : [];
+    return v ? Object.assign({ nv: e.nv, cir: e.cir, sp }, v) : Object.assign({}, e, { sp: e.sp });
   };
 
   /** 小巴班次：API 嘅 headway 表 → 「約 X 分鐘一班」；唔喺服務時間就顯示服務時段。 */
@@ -3713,6 +3714,30 @@
     const schE = schedOf(r), schDay = Sched.dayType();
     const schLine = schedText(schE, schDay);
     const schTags = Sched.tags(schE, schDay).map(x => `<span class="stag${x === '今日唔服務' ? ' off' : ''}">${esc(x)}</span>`).join('');
+
+    const spList = (schE && Array.isArray(schE.sp)) ? schE.sp.filter(x => Array.isArray(x.st) && x.st.length) : [];
+    /* 主線站表：如果班次表有主走線站序（schE.st），就只顯示主走線經過嘅站（例如 962 主線唔經掃管笏） */
+    const mainItems = (() => {
+      const base = r.p.map((i, n) => ({ i, n }));
+      const st = (schE && Array.isArray(schE.st) && schE.st.length) ? schE.st : null;
+      if (!st) return base;
+      const keep = new Set(st);
+      const out = base.filter(x => keep.has(x.i));
+      return out.length >= 2 ? out : base;
+    })();
+    const rowsHtml = (items, isVar) => items.map((it, k) => {
+      const i = it.i, n = it.n;
+      const g = STOP_GROUP[i];
+      if (!g) return '';
+      const on = isTripSaved(g.key, r.r, r.b);
+      const dm = stopDistM(i);
+      return `<div class="hit statichit${here && g.key === here ? ' here' : ''}" data-row="${k}">
+          <span class="co num">${k + 1}</span>
+          <button class="t linkish" data-g="${esc(g.key)}"><div class="n">${esc(g.name)}${!isVar && n === nearIdx ? ' <span class="nearest">最近</span>' : ''}${dm != null ? ` <span class="dist">${fmtDist(dm)}</span>` : ''}</div></button>
+          ${isVar ? '' : `<span class="fare" data-fare-i="${n}"></span><span class="dur"><span data-dur="${n}">…</span><span class="from" data-from="${n}"></span></span>`}
+          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="收藏班次">★</button>
+        </div>`;
+    }).join('');
     $view.innerHTML = `
       <div class="backline"><button id="back">‹ 返回</button><span class="t">${esc(CO[r.co])} ${esc(r.r)}</span>${(() => {
         const opp = [...ROUTE_BY_KEY.values()].find(x => x.k !== r.k && x.co === r.co && x.r === r.r && x.b !== r.b)
@@ -3743,17 +3768,9 @@
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="${on ? '移除班次收藏' : '收藏班次'}">★</button>
         </div>`;
       })() : ''}
-      <div class="group">${r.p.map((i, n) => {
-        const g = STOP_GROUP[i];
-        const on = isTripSaved(g.key, r.r, r.b);
-        return `<div class="hit statichit${here && g.key === here ? ' here' : ''}" data-row="${n}">
-          <span class="co num">${n + 1}</span>
-          <button class="t linkish" data-g="${esc(g.key)}"><div class="n">${esc(g.name)}${n === nearIdx ? ' <span class="nearest">最近</span>' : ''}${(() => { const dm = stopDistM(i); return dm != null ? ` <span class="dist">${fmtDist(dm)}</span>` : ''; })()}</div></button>
-          <span class="fare" data-fare-i="${n}"></span>
-          <span class="dur"><span data-dur="${n}">…</span><span class="from" data-from="${n}"></span></span>
-          <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-label="收藏班次">★</button>
-        </div>`;
-      }).join('')}</div>`;
+      ${spList.length ? `<div class="subtabs" id="rtvar">${['主線'].concat(spList.map(x => x.n || '特別班次')).map((lab, k) => `<button class="subtab${k === 0 ? ' on' : ''}" data-vi="${k - 1}">${esc(lab)}</button>`).join('')}</div>
+      <div class="meta rtnote" id="rtvarnote" hidden></div>` : ''}
+      <div class="group" id="rtgroup">${rowsHtml(mainItems, false)}</div>`;
     document.getElementById('back').onclick = () => history.back();
     /* 長標題（例如「屯門市中心 → 九龍城碼頭」）唔好斷行：逐級縮字直到一行放得落 */
     (() => {
@@ -3768,6 +3785,31 @@
       while (fs > 18 && !fits()) set(fs - 0.5);
       while (fs > 15 && !fits()) set(fs - 0.5);   // 超長標題就縮到 15px 為止（tags 已搬去 meta 行，唔會再被收起）
     })();
+    /* 特別班次 chips：主線／各特別走線 切換站表（C 方案） */
+    const varBox = document.getElementById('rtvar');
+    if (varBox) {
+      varBox.onclick = e => {
+        const b = e.target.closest('.subtab');
+        if (!b) return;
+        const vi = +b.dataset.vi;
+        varBox.querySelectorAll('.subtab').forEach(x => x.classList.toggle('on', x === b));
+        const grp = document.getElementById('rtgroup');
+        const note = document.getElementById('rtvarnote');
+        if (!grp) return;
+        if (vi < 0) {
+          grp.innerHTML = rowsHtml(mainItems, false);
+          if (note) { note.hidden = true; note.innerHTML = ''; }
+        } else {
+          const sp = spList[vi];
+          grp.innerHTML = rowsHtml((sp.st || []).map(i => ({ i, n: null })), true);
+          if (note) {
+            const lab = Sched.label(sp, schDay) || '';
+            note.hidden = !lab;
+            note.innerHTML = lab ? `<span class="stag">特別班次</span><span class="sched-txt">${esc((sp.n ? sp.n + ' · ' : '') + lab)}</span>` : '';
+          }
+        }
+      };
+    }
     const swap = $view.querySelector('[data-dirswap]');
     if (swap) swap.onclick = () => {
       routeKeepTop = true;
