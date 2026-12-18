@@ -10,6 +10,9 @@ test('statusFor classifies empty-ETA remarks', () => {
   assert.deepEqual(Eta.statusFor({ etas: [], rmk: '未開頭班車' }),
     { kind: 'notStarted', label: '未開頭班', short: '未開頭班', title: '未開頭班車' });
   assert.equal(Eta.statusFor({ etas: [], rmk: '今日唔服務 · 平日 05:50–08:35' }).kind, 'todayOff');
+  assert.equal(Eta.statusFor({ etas: [], rmk: '服務只限於星期六、日及公眾假期' }).kind, 'weekendOnly');
+  assert.equal(Eta.statusFor({ etas: [], rmk: '服務只限於星期六、日及公眾假期' }).short, '假日先有');
+  assert.equal(Eta.statusFor({ etas: [], rmk: '服務只限於平日' }).kind, 'weekdayOnly');
   assert.equal(Eta.statusFor({ etas: [], rmk: '已收車' }).kind, 'ended');
   assert.equal(Eta.statusFor({ etas: [], rmk: '' }).kind, 'none');
   assert.equal(Eta.statusFor({ etas: [], rmk: '' }).short, '—');
