@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v207';
+  const BUILD = 'v208';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -4112,7 +4112,7 @@
     if (/^N\d/i.test(n)) return { k: 'night', label: '通宵線' };
     if (/\dR$/i.test(n) || /^R\d/i.test(n)) return { k: 'special', label: '賽馬/特別' };
     if (/^P[A-Z]?\d/i.test(n)) return { k: 'special', label: '特別路線' };   // P960/PB4 等貴價特別線
-    if (/[PS]$/i.test(n)) return { k: 'peak', label: '繁忙時間' };
+    // 舊規則「P／S 尾 = 繁忙時間」已刪（v208）：K53S 全日 06:20–21:00 都被誤標；繁忙時間交由班次表窗口判斷
     // KMB service_type 2/3/4… 係短途/循環班次，唔係「特別線」：唔可以用嚟封鎖方案，交返 ETA 判斷
     if (r.co === 'K' && r.s && String(r.s) !== '1') return { k: 'regular', label: '' };
     return { k: 'regular', label: '' };
