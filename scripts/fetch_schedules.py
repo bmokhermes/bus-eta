@@ -270,6 +270,7 @@ def main():
 
     OUR_STOPS = defaultdict(list)      # co -> [(idx, lat, lon)]
     OUR_POOL = defaultdict(lambda: defaultdict(set))   # (co, name) -> b -> {STOPS idx}
+    OUR_ENDS = defaultdict(dict)                       # (co, name) -> b -> (起, 訖) 行車方向標示
     def load_ours():
         """(co, 路線號) -> {方向: [(lat, lon)…]}：由 app 自己嘅資料攞每條線每個方向嘅頭尾站座標。
         方向唔靠名字（「明德邨」vs「富寧花園」唔同名），靠座標最近邊個方向嘅總站，咁任何線都通用。"""
@@ -284,19 +285,21 @@ def main():
                     lat, lon = st.get("lat"), (st.get("lng") or st.get("lon"))
                 if lat is not None and lon is not None:
                     OUR_STOPS[co].append((idx_base + i, float(lat), float(lon)))
+            coord_ = {idx_base + i: (float(stops[i][4]), float(stops[i][5])) for i in range(len(stops)) if isinstance(stops[i], list) and len(stops[i]) >= 6}
             for r in (routes or []):
                 p = r.get("p") or []
                 if not p:
                     continue
-                for k in (p[0],):
-                    if 0 <= k < len(stops):
-                        st = stops[k]
-                        if isinstance(st, list):
-                            lat, lon = (st[4], st[5]) if len(st) >= 6 else (st[3], st[4])
-                        else:
-                            lat, lon = st.get("lat"), (st.get("lng") or st.get("lon"))
-                        if lat is not None and lon is not None:
-                            res[(co, str(r.get("r", "")).upper())][r.get("b", "O")].append((float(lat), float(lon)))
+                nm_ = str(r.get("r", "")).upper()
+                b_ = r.get("b", "O")
+                ll0 = coord_.get(idx_base + p[0]) if isinstance(p[0], int) else None
+                ll1 = coord_.get(idx_base + p[-1]) if isinstance(p[-1], int) else None
+                if ll0 and ll1:
+                    res[(co, nm_)][b_].append((ll0[0], ll0[1], ll1[0], ll1[1]))
+                o_, d_ = r.get("o", ""), r.get("d", "")
+                if co == "C" and b_ == "I":
+                    o_, d_ = d_, o_
+                OUR_ENDS[(co, nm_)][b_] = (o_, d_)
             for r in (routes or []):
                 nm_ = str(r.get("r", "")).upper()
                 for k in (r.get("p") or []):
@@ -337,6 +340,53 @@ def main():
             return ""
         return best_b
 
+    def _nm_tokens(x):
+        x = re.sub(r"\([^)]*\)", "", x or "")
+        return [t for t in re.split(r"[\s/、,，]+", x) if len(t) >= 2]
+
+    def side_match(stopnm, place):
+        """站名同路線起／訖標示對唔對（「龍門居」vs 「屯門 (龍門居)」）。"""
+        if not stopnm or not place:
+            return False
+        if stopnm in place or place in stopnm:
+            return True
+        return any(t and (t in stopnm or stopnm in t) for t in _nm_tokens(place))
+
+    def dir_of(first_ll, last_ll, first_nm, last_nm, terms, ends):
+        """trip 方向：先用站名對我們路線嘅起／訖標示，唔中就靠座標（頭站對 b 方向 p[0]、尾站對 p[-1]）。
+        唔靠單一總站座標：CTB 962C 方向站表由三聖開始，GTFS 朝早班由龍門居開，差 1.1km。"""
+        if ends:
+            sc = []
+            for b, (o_, d_) in ends.items():
+                sc.append(((2 if (side_match(first_nm, o_) or side_match(last_nm, d_)) else 0)
+                           - (1 if (side_match(first_nm, d_) or side_match(last_nm, o_)) else 0), b))
+            sc.sort(reverse=True)
+            if sc and sc[0][0] > 0 and (len(sc) == 1 or sc[0][0] > sc[1][0]):
+                return sc[0][1]
+        if not terms:
+            return ""
+        sc = []
+        for b, arr in terms.items():
+            if not arr:
+                continue
+            tot, ok = 0.0, False
+            if first_ll:
+                d0 = min(_dist_m(first_ll, (a[0], a[1])) for a in arr)
+                tot += d0; ok = ok or d0 <= 800
+            if last_ll:
+                d1 = min(_dist_m(last_ll, (a[2], a[3])) for a in arr)
+                tot += d1; ok = ok or d1 <= 800
+            if ok:
+                sc.append((tot, b))
+        if not sc:
+            return ""
+        sc.sort()
+        if sc[0][0] > 3000:
+            return ""
+        if len(sc) > 1 and sc[1][0] - sc[0][0] < 300:
+            return ""
+        return sc[0][1]
+
     # 我哋資料嘅站做網格索引，方便將 GTFS 站序對返 app 嘅 STOPS index
     _GRID = defaultdict(dict)
     for co_, arr in OUR_STOPS.items():
@@ -358,13 +408,14 @@ def main():
                         bd, best = d, i_
         return best if bd <= max_m else None
 
-    def seq_to_ours(co, rid, pool=None, d=None, terms=None):
+    def seq_to_ours(co, rid, pool=None, d=None, terms=None, ends=None):
         """GTFS 站序 → 我哋 STOPS index；有 pool（該線該方向嘅站）就只喺 pool 內配最近（唔會撞到對面線月台）。"""
         pats = seqs_of_rid.get(rid) or []
         seq = None
         if pats:
             if terms:
-                hit = [p for p in pats if assign_dir(stop_ll.get(p[0][0]), terms) == d]
+                hit = [p for p in pats if dir_of(stop_ll.get(p[0][0]), stop_ll.get(p[0][-1]),
+                                                 stop_name.get(p[0][0]), stop_name.get(p[0][-1]), terms, ends or {}) == d]
                 seq = hit[0][0] if hit else pats[0][0]
             else:
                 seq = pats[0][0]
@@ -399,35 +450,82 @@ def main():
             return "特別班次"
         br = [x.strip() for x in re.findall(r"\(([^()]*)\)", ln) if x.strip() and x.strip() not in ml]
         if br:
+            origin_part = ln.split(" - ")[0]
+            if len(br) == 1 and br[0] in origin_part:
+                return "由" + br[0]          # 例：962C 三聖開 → 「由三聖」
             return "、".join(br[:2])
         return "特別班次"
 
     trip_count = Counter(rid for rid, _ in trip_meta.values())
-    SP_MAX = 6          # 特別班次：非主走線 ＋ 平日 ≤ 6 班（Bn 定，數據見 scratch 統計）
+    SP_MAX = 6          # 特別班次：同方向嘅次要走線、平日 ≤ 6 班、站序同該方向主走線唔同
     out = {}
-    sp_rids_total = 0
     for (co, name), rids in sorted(groups.items()):
         terms = OURS.get((co, name)) or {}
-        # 平日班次數（freq 展開後）→ 決定邊條係主走線、邊條係特別班次
-        wk_n = {}
+        pools = OUR_POOL.get((co, name), {}) or {}
+        coord = {i_: (la_, lo_) for i_, la_, lo_ in OUR_STOPS.get(co, [])}
+
+        ends = OUR_ENDS.get((co, name)) or {}
+
+        def tdir(tid):
+            e = trip_ends.get(tid)
+            return dir_of(trip_first_ll.get(tid), stop_ll.get(e[3]) if e else None,
+                          stop_name.get(e[2]) if e else "", stop_name.get(e[3]) if e else "", terms, ends)
+
+        # 每個 trip 嘅方向（頭＋尾站比對）；同時按 (rid, 方向) 儲 departures
+        td = defaultdict(lambda: defaultdict(list))     # (rid, dir) -> dk -> [times]
         for rid in rids:
-            wk_n[rid] = sum(len((trip_days.get(t) or {}).get("wk") or []) for t in trips_of.get(rid, []))
-        main_rid = max(sorted(rids), key=lambda r: (wk_n.get(r, 0), r))
-        special = [rid for rid in rids if rid != main_rid and 0 < wk_n[rid] <= SP_MAX]
-        main_rids = rids - set(special)
-
-        # route_id -> 方向 -> day type -> [departure minutes]（只計主走線）
-        deps = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-        for rid in main_rids:
             for tid in trips_of.get(rid, []):
-                d = assign_dir(trip_first_ll.get(tid), terms)
+                d = tdir(tid)
                 for dk, times in trip_days[tid].items():
-                    deps[rid][d][dk].extend(times)
+                    td[(rid, d)][dk].extend(times)
+        # 每個 (rid, dir) 嘅代表站序（該 rid 喺該方向最多 trip 用嘅 pattern）
+        pseq = {}
+        for rid in rids:
+            pats = seqs_of_rid.get(rid) or []
+            for d in sorted({d for (r_, d) in td if r_ == rid}):
+                best = None
+                for seq, cnt in pats:
+                    if dir_of(stop_ll.get(seq[0]), stop_ll.get(seq[-1]), stop_name.get(seq[0]), stop_name.get(seq[-1]), terms, ends) != d:
+                        continue
+                    if best is None or cnt > best[1]:
+                        best = (seq, cnt)
+                if best is None and pats:
+                    best = pats[0]
+                if best:
+                    pseq[(rid, d)] = best[0]
 
-        allkeys = [(rid, d) for rid in main_rids for d in deps[rid]]
+        def overlap(x, y):
+            if not x or not y:
+                return 0.0
+            sx, sy = set(x), set(y)
+            return len(sx & sy) / max(1, max(len(sx), len(sy)))
+
+        def nwk(u):
+            return len(td[u].get("wk") or [])
+
+        # 逐方向：最多班嘅 unit 係主走線；同方向其他 unit：≤6 班且站序同主線唔同（<90% 重疊）→ 特別班次
+        special = set()
+        dir_prim = {}          # 方向 -> unit (rid, dir)
+        for d in sorted({d for (_, d) in td}):
+            units = sorted([u for u in td if u[1] == d], key=lambda u: (-nwk(u), u[0]))
+            if not units:
+                continue
+            prim = units[0]
+            dir_prim[d] = prim
+            for u in units[1:]:
+                if nwk(u) <= 0 or nwk(u) > SP_MAX:
+                    continue
+                if overlap(pseq.get(u), pseq.get(prim)) >= 0.9:
+                    continue          # 同一走線重複 route_id → 唔算特別班次
+                special.add(u)
+        main_units = [u for u in td if u not in special]
+        main_rids = {r_ for (r_, _) in main_units}
+        main_rid = max(sorted(main_rids or rids), key=lambda r_: (nwk((r_, next((d for (r2, d) in td if r2 == r_), ""))), r_))
+
+        allkeys = main_units
         days, tl = {}, {}
         for dk in DAYS:
-            arr, sp_ = block_for(t for rid, d in allkeys for t in (deps[rid][d].get(dk) or []))
+            arr, sp_ = block_for(t for u in allkeys for t in (td[u].get(dk) or []))
             if arr:
                 days[dk] = arr
             elif sp_:
@@ -435,12 +533,12 @@ def main():
         if not days and not tl:
             continue
         entry = {"nv": len(main_rids)}
-        if any("循環" in (meta[r]["route_long_name"] or "") for r in main_rids):
+        if any("循環" in (meta[r_]["route_long_name"] or "") for r_ in main_rids):
             entry["cir"] = 1
         names = []
-        for rid in sorted(main_rids, key=lambda r: (-trip_count.get(r, 0), r)):
-            ln = (meta[rid]["route_long_name"] or "").strip()
-            if rid != main_rid and ln and ln not in names:
+        for r_ in sorted(main_rids, key=lambda r_: (-trip_count.get(r_, 0), r_)):
+            ln = (meta[r_]["route_long_name"] or "").strip()
+            if r_ != main_rid and ln and ln not in names:
                 names.append(re.sub(r"\s*\(循環線\)\s*", "", ln))
         if names:
             entry["var"] = names[:3]
@@ -448,53 +546,55 @@ def main():
         if tl:
             entry["tl"] = tl
 
-        # 逐方向拆（O／I，靠總站座標認）：app 用 r.b 直接揀，唔使再靠名字比對
+        # 逐方向拆（O／I）：app 用 r.b 直接揀
         dirs = []
-        for d in sorted({d for rid in main_rids for d in deps[rid]}):
-            keys = [(rid, d) for rid in main_rids if d in deps[rid]]
+        for d in sorted({d for (_, d) in main_units}):
+            keys = [u for u in main_units if u[1] == d]
             dd, dtl = {}, {}
             for dk in DAYS:
-                arr, sp_ = block_for(t for rid, dd_ in keys for t in (deps[rid][dd_].get(dk) or []))
+                arr, sp_ = block_for(t for u in keys for t in (td[u].get(dk) or []))
                 if arr:
                     dd[dk] = arr
                 elif sp_:
                     dtl[dk] = sp_
             if not dd and not dtl:
                 continue
-            item = {"b": d} if d else {"n": (meta[main_rid]["route_long_name"] or "").strip()}
+            prim = dir_prim.get(d, (main_rid, d))
+            item = {"b": d} if d else {"n": (meta[prim[0]]["route_long_name"] or "").strip()}
             item.update(dd)
             if dtl:
                 item["tl"] = dtl
-            # 主走線喺呢個方向嘅站序（app STOPS index）：有多走線組才記，用嚟喺 P4 分開主線站表
             if len(rids) > 1:
-                cand = max((r for r, dd_ in deps.items() if d in dd_ and r in main_rids), key=lambda r: (wk_n.get(r, 0), r), default=None)
-                st_ = seq_to_ours(co, cand, OUR_POOL.get((co, name), {}).get(d), d, terms) if cand else None
+                st_ = seq_to_ours(co, prim[0], pools.get(d), d, terms, ends) if prim else None
                 if st_:
                     item["st"] = st_
             dirs.append(item)
-        if dirs and (len(dirs) > 1 or dirs[0].get("b")):
+        # 有方向認唔到（b='' 混入）就唔拆方向：寧願用合併數字，都唔好俾 app 揀錯方向
+        if dirs and all(x.get("b") for x in dirs):
             entry["d"] = dirs[:4]
 
-        # 特別班次（sp）：非主走線、平日 ≤ 6 班 → 獨立列出 + 自己嘅站序（st = app STOPS index）
+        # 特別班次（sp）：同方向次要走線、≤ 6 班、站序唔同
         if special:
             sp_out = []
-            for rid in sorted(special, key=lambda r: (wk_n.get(r, 0), r)):
-                bydir = defaultdict(lambda: defaultdict(list))
-                for tid in trips_of.get(rid, []):
-                    d = assign_dir(trip_first_ll.get(tid), terms)
-                    for dk, times in trip_days[tid].items():
-                        bydir[d][dk].extend(times)
-                for d, ddays in sorted(bydir.items()):
-                    summ = {dk: s for dk in DAYS if (s := window_summary(ddays.get(dk) or []))}
-                    if not summ:
-                        continue
-                    item = {"n": sp_label(rid, main_rid), "b": d, "wk_n": wk_n.get(rid, 0)}
-                    item.update(summ)
-                    st = seq_to_ours(co, rid, OUR_POOL.get((co, name), {}).get(d), d, terms)
-                    if st:
-                        item["st"] = st
-                    sp_out.append(item)
-                    sp_rids_total += 1
+            for (rid, d) in sorted(special, key=lambda u: (nwk(u), u[0])):
+                summ, stl = {}, {}
+                for dk in DAYS:
+                    arr, sp_ = block_for(td[(rid, d)].get(dk) or [])
+                    if arr:
+                        summ[dk] = arr
+                    elif sp_:
+                        stl[dk] = sp_
+                if not summ and not stl:
+                    continue
+                prim_rid = dir_prim.get(d, (main_rid, d))[0]
+                item = {"n": sp_label(rid, prim_rid), "b": d, "wk_n": nwk((rid, d))}
+                item.update(summ)
+                if stl:
+                    item["tl"] = stl
+                st = seq_to_ours(co, rid, pools.get(d), d, terms, ends)
+                if st:
+                    item["st"] = st
+                sp_out.append(item)
             if sp_out:
                 entry["sp"] = sp_out[:4]
         out[f"{co}|{name}"] = entry
