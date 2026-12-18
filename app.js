@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v218';
+  const BUILD = 'v219';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -28,7 +28,7 @@
   const STOP_INDEX_BY_ID = new Map();   // 官方 stop id → STOPS index（收藏單一方向要用）
   const MEMBER_DIR = new Map(), SIDES_CACHE = new Map();
   let saved = [], geo = null, geoAt = 0, posErr = false, timer = null, seq = 0;
-  let PLACES = null, placesLoading = null, STOP_NAMES = [], STOP_PTS = [];
+  let PLACES = null, STOP_NAMES = [], STOP_PTS = [];
   const GMB_BY_ID = new Map();          // "route_id|route_seq" → route key（小巴 ETA 只回 id）
   const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, skin: 'default', airportLines: true };
   let prefs = { ...PREF_DEFAULTS };
@@ -247,16 +247,11 @@
   /* ---------- 地名層（data/places.json）----------
      站名 ≠ 地名：260X 屯門→紅磡嘅「尖沙咀」落車站叫「廣東道,新港中心」；2B/2F 停
      「橫頭磡邨」而唔係「樂富」。所以打地名時要連方圓 prefs.placeM 米內嘅站一齊配對。 */
-  async function loadPlaces() {
-    if (PLACES) return PLACES;
-    if (!placesLoading) {
-      placesLoading = fetch('./data/places.json')
-        .then(r => (r.ok ? r.json() : null))
-        .then(raw => (PLACES = Place.build(raw)))
-        .catch(() => (PLACES = Place.build(null)));
-    }
-    return placesLoading;
-  }
+  const loadPlaces = Snapshot.createLoader({
+    url: './data/places.json',
+    parse: raw => (PLACES = Place.build(raw)),
+    fallback: () => (PLACES = Place.build(null)),
+  });
 
   /** Same-name stops within 150 m collapse into one 站, so platforms don't split a card. */
   function buildGroups() {
@@ -580,17 +575,12 @@
   }
 
   /* ---------- 洗手間資料（build-time 生成，見 scripts/fetch_toilets.py） ---------- */
-  let TOILETS = null, toiletsLoading = null;
-  async function loadToilets() {
-    if (TOILETS) return TOILETS;
-    if (!toiletsLoading) {
-      toiletsLoading = fetch('./data/toilets.json')
-        .then(r => r.ok ? r.json() : [])
-        .then(rows => (TOILETS = rows))
-        .catch(() => (TOILETS = []));
-    }
-    return toiletsLoading;
-  }
+  let TOILETS = null;
+  const loadToilets = Snapshot.createLoader({
+    url: './data/toilets.json',
+    parse: rows => (TOILETS = rows || []),
+    fallback: () => (TOILETS = []),
+  });
   /* ---------- 同名站分辨（行車方向）--------------------------------------------------
      同名但相隔 >150 m 嘅站唔會合併，淨靠站名分唔清（例如兩個「牛頭角下邨」）。
      用經呢個站嘅路線「下一站」方位角做圓平均，得出 北行／東南行 等標籤；
@@ -2726,15 +2716,6 @@
       wsIn.value = v;
       writePrefs();
     };
-
-    const simBar = () => simOrigin ? `<div class="card simcard"><div class="setrow"><div class="grow">
-          <div class="setlabel">模擬位置（測試模式）</div>
-          <div class="meta">${esc(simOrigin.name)} · ${simOrigin.lat.toFixed(4)}, ${simOrigin.lon.toFixed(4)} · 唔會用你實際位置</div>
-        </div><button class="pill" id="clearsim">清除</button></div></div>` : '';
-    const wireSim = () => {
-      const b = document.getElementById('clearsim');
-      if (b) b.onclick = () => { simOrigin = null; writeSimOrigin(); renderDest(); };
-    };
   }
 
   /* ---------- destination view ---------- */
@@ -2912,17 +2893,12 @@
   }
 
   /* ---------- 路線班次（data/schedules.json，TD GTFS 快照） ---------- */
-  let SCHED = null, schedLoading = null;
-  async function loadSched() {
-    if (SCHED) return SCHED;
-    if (!schedLoading) {
-      schedLoading = fetch('./data/schedules.json')
-        .then(r => (r.ok ? r.json() : { r: {} }))
-        .then(j => (SCHED = Sched.parse(j)))
-        .catch(() => (SCHED = Sched.parse({})));
-    }
-    return schedLoading;
-  }
+  let SCHED = null;
+  const loadSched = Snapshot.createLoader({
+    url: './data/schedules.json',
+    parse: j => (SCHED = Sched.parse(j || {})),
+    fallback: () => (SCHED = Sched.parse({})),
+  });
   /** 班次 snapshot：先按「公司|路線號」搵，再用方向揀返啱嘅走線（962 去程早上、回程傍晚） */
   const schedOf = r => {
     const e = SCHED ? Sched.lookup(SCHED, r.co, r.r) : null;
@@ -2955,18 +2931,13 @@
 
   /* ---------- 附近（#/toilet，P8）：洗手間 ｜ 持牌食肆 ｜ 泊車 ｜ 加油站 ---------- */
   let nearTab = 'toilet';                              // 'toilet' | 'food' | 'parking' | 'fuel'
-  let FOOD_ROWS = null, foodLoading = null, fqTimer = null;
+  let FOOD_ROWS = null, fqTimer = null;
 
-  async function loadFood() {
-    if (FOOD_ROWS) return FOOD_ROWS;
-    if (!foodLoading) {
-      foodLoading = fetch('./data/restaurants.json')
-        .then(r => (r.ok ? r.json() : []))
-        .then(raw => (FOOD_ROWS = (window.Food ? Food.parse(raw) : [])))
-        .catch(() => (FOOD_ROWS = []));
-    }
-    return foodLoading;
-  }
+  const loadFood = Snapshot.createLoader({
+    url: './data/restaurants.json',
+    parse: raw => (FOOD_ROWS = (window.Food ? Food.parse(raw) : [])),
+    fallback: () => (FOOD_ROWS = []),
+  });
 
   const SEG_ORDER = ['toilet', 'food', 'parking', 'fuel'];
   let segPrev = 'toilet';                              // 上一次嘅分頁（用嚟做 rubber 動畫起點）
@@ -3190,19 +3161,14 @@
   const PARK_VAC_URL = 'https://api.data.gov.hk/v1/carpark-info-vacancy?data=vacancy&lang=zh_TW';
   const PARK_VEHS = [['privateCar', '私家車'], ['motorCycle', '電單車'], ['LGV', '輕型貨車']];
   const PARK_VAC_KEY = 'buseta.parkvac.v1';
-  let PARK_ROWS = null, parkLoading = null, parkTimer = null, parkVeh = 'privateCar';
+  let PARK_ROWS = null, parkTimer = null, parkVeh = 'privateCar';
   let parkVac = null, parkVacAt = 0, parkVacErr = false, parkWalks = null;
 
-  async function loadParks() {
-    if (PARK_ROWS) return PARK_ROWS;
-    if (!parkLoading) {
-      parkLoading = fetch('./data/carparks.json')
-        .then(r => (r.ok ? r.json() : []))
-        .then(raw => (PARK_ROWS = (window.Parking ? Parking.parse(raw) : [])))
-        .catch(() => (PARK_ROWS = []));
-    }
-    return parkLoading;
-  }
+  const loadParks = Snapshot.createLoader({
+    url: './data/carparks.json',
+    parse: raw => (PARK_ROWS = (window.Parking ? Parking.parse(raw) : [])),
+    fallback: () => (PARK_ROWS = []),
+  });
 
   /** 實時空位：60 秒 cache，失敗就沿用上次（離線時用 localStorage 最後一份）。 */
   async function fetchVacancy(force) {
@@ -3357,18 +3323,13 @@
   }
 
   /* 加油站：本機 snapshot（data/fuel.json，消費者委員會「油價資訊通」油站資料）*/
-  let FUEL_ROWS = null, fuelLoading = null, fuelMode = 'all';
+  let FUEL_ROWS = null, fuelMode = 'all';
 
-  async function loadFuel() {
-    if (FUEL_ROWS) return FUEL_ROWS;
-    if (!fuelLoading) {
-      fuelLoading = fetch('./data/fuel.json')
-        .then(r => (r.ok ? r.json() : []))
-        .then(raw => (FUEL_ROWS = (window.Fuel ? Fuel.parse(raw) : [])))
-        .catch(() => (FUEL_ROWS = []));
-    }
-    return fuelLoading;
-  }
+  const loadFuel = Snapshot.createLoader({
+    url: './data/fuel.json',
+    parse: raw => (FUEL_ROWS = (window.Fuel ? Fuel.parse(raw) : [])),
+    fallback: () => (FUEL_ROWS = []),
+  });
 
   async function renderFuel(box, here, simTag) {
     /* 油種子分類（同泊車車種一樣）放喺卡片裏面 */
