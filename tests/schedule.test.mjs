@@ -124,7 +124,8 @@ test('real snapshot is complete and sane', () => {
   assert.match(m.upd, /^\d{4}/);
   for (const [k, e] of m) {
     const days = ['wk', 'sa', 'su'].filter(d => e[d]);
-    assert.ok(days.length, k + ' has no day data');
+    const tlDays = ['wk', 'sa', 'su'].filter(d => e.tl && e.tl[d] && e.tl[d].length);
+    assert.ok(days.length + tlDays.length, k + ' has no day data');
     for (const d of days) {
       const [first, last, hd] = e[d];
       assert.ok(first >= 0 && first <= 1800, `${k} ${d} first=${first}`);   // 03:00 next day is still 1620
@@ -136,4 +137,9 @@ test('real snapshot is complete and sane', () => {
   const d = m.get('K|87D');
   assert.ok(d && d.wk, '87D should have weekday service');
   assert.ok(Sched.label(d, 'wk').startsWith('平日 05:'));
+  // 稀疏班次（tl）：NA20 一日兩班（00:25、04:30）唔會再消失
+  const na = m.get('C|NA20');
+  assert.ok(na && na.tl && na.tl.wk.join(',') === '25,270', 'NA20 sparse times');
+  assert.equal(Sched.label({ tl: { wk: [25, 270] } }, 'wk'), '平日 00:25、04:30');
+  assert.ok(Sched.runsDay(na, 'wk'));
 });

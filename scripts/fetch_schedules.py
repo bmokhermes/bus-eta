@@ -249,6 +249,17 @@ def main():
         # keys = [(route_id, 方向)]；同一路線號嘅幾個走線 route_id 合併（時間去重）
         return window_summary([t for rid, d in keys for t in (deps[rid][d].get(dk) or [])])
 
+    def block_for(ts):
+        """→ (dayarr, sparsetimes)：正常用 dayarr；一日只有 1–2 班（例如 NA20 00:25／04:30）
+        就用 sparsetimes（label 直接列時間），唔會再因為冇連續段而整條線消失。"""
+        ts = sorted(set(ts))
+        if not ts:
+            return None, None
+        arr = window_summary(ts)
+        if arr:
+            return arr, None
+        return None, ts[:8]
+
     def _dist_m(a, b):
         R = 6371000.0
         la1, la2 = math.radians(a[0]), math.radians(b[0])
@@ -414,8 +425,14 @@ def main():
                     deps[rid][d][dk].extend(times)
 
         allkeys = [(rid, d) for rid in main_rids for d in deps[rid]]
-        days = {dk: s for dk in DAYS if (s := summarise(deps, allkeys, dk))}
-        if not days:
+        days, tl = {}, {}
+        for dk in DAYS:
+            arr, sp_ = block_for(t for rid, d in allkeys for t in (deps[rid][d].get(dk) or []))
+            if arr:
+                days[dk] = arr
+            elif sp_:
+                tl[dk] = sp_
+        if not days and not tl:
             continue
         entry = {"nv": len(main_rids)}
         if any("循環" in (meta[r]["route_long_name"] or "") for r in main_rids):
@@ -428,16 +445,26 @@ def main():
         if names:
             entry["var"] = names[:3]
         entry.update(days)
+        if tl:
+            entry["tl"] = tl
 
         # 逐方向拆（O／I，靠總站座標認）：app 用 r.b 直接揀，唔使再靠名字比對
         dirs = []
         for d in sorted({d for rid in main_rids for d in deps[rid]}):
             keys = [(rid, d) for rid in main_rids if d in deps[rid]]
-            dd = {dk: s for dk in DAYS if (s := summarise(deps, keys, dk))}
-            if not dd:
+            dd, dtl = {}, {}
+            for dk in DAYS:
+                arr, sp_ = block_for(t for rid, dd_ in keys for t in (deps[rid][dd_].get(dk) or []))
+                if arr:
+                    dd[dk] = arr
+                elif sp_:
+                    dtl[dk] = sp_
+            if not dd and not dtl:
                 continue
             item = {"b": d} if d else {"n": (meta[main_rid]["route_long_name"] or "").strip()}
             item.update(dd)
+            if dtl:
+                item["tl"] = dtl
             # 主走線喺呢個方向嘅站序（app STOPS index）：有多走線組才記，用嚟喺 P4 分開主線站表
             if len(rids) > 1:
                 cand = max((r for r, dd_ in deps.items() if d in dd_ and r in main_rids), key=lambda r: (wk_n.get(r, 0), r), default=None)

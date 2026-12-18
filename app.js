@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v208';
+  const BUILD = 'v209';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -55,12 +55,20 @@
     return v;
   }
   /** 班次表 tags（app 用）：N 字頭路線一律標「通宵線」，唔用 早上／傍晚／繁忙時間 */
+  const NIGHT_RE = /^N\w?\d+\w?$/i;   // N241 / NA21 / N40A … 都算通宵線
   function schedTagsOf(r, day) {
     let t = [];
     try { t = Sched.tags(schedOf(r), day) || []; } catch { t = []; }
-    if (/^N[A-Z]?\d/i.test(String(r.r || ''))) {   // N／NA 字頭 = 通宵線
-      const seen = new Set();
-      t = t.map(x => (/繁忙時間/.test(x) ? '通宵線' : x)).filter(x => (seen.has(x) ? false : (seen.add(x), true)));
+    if (NIGHT_RE.test(String(r.r || ''))) {
+      const hasSp = t.includes('含特別班次');
+      const out = [];
+      for (const x of t) {
+        const y = /繁忙時間/.test(x) ? '通宵線' : x;
+        if (y !== '含特別班次' && !out.includes(y)) out.push(y);
+      }
+      if (!out.includes('通宵線')) out.push('通宵線');   // 冇班次表資料都要出
+      if (hasSp) out.push('含特別班次');                 // 含特別班次 永遠最後
+      t = out;
     }
     return t;
   }
@@ -4109,7 +4117,7 @@
   /** Regular vs special service, from the number pattern + KMB's service_type field. */
   function routeKind(r) {
     const n = r.r || '';
-    if (/^N\d/i.test(n)) return { k: 'night', label: '通宵線' };
+    if (NIGHT_RE.test(n)) return { k: 'night', label: '通宵線' };
     if (/\dR$/i.test(n) || /^R\d/i.test(n)) return { k: 'special', label: '賽馬/特別' };
     if (/^P[A-Z]?\d/i.test(n)) return { k: 'special', label: '特別路線' };   // P960/PB4 等貴價特別線
     // 舊規則「P／S 尾 = 繁忙時間」已刪（v208）：K53S 全日 06:20–21:00 都被誤標；繁忙時間交由班次表窗口判斷
