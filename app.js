@@ -19,7 +19,7 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v220';
+  const BUILD = 'v221';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -1470,12 +1470,13 @@
       const ordered = top
         ? rows.toSorted((a, b) => Number(b.route + '|' + b.dir === top) - Number(a.route + '|' + a.dir === top))
         : rows;
+      const singleCo = new Set(ordered.map(r => r.co)).size === 1;
       const rowHtml = r => {
         const on = isTripSaved(g.key, r.route, r.dir);
         const isHl = active && active === r.route + '|' + r.dir;
         return `<li class="row rowlink${isHl ? ' hl' : ''}" data-route="${esc(routeKeyFor(g, r.route, r.dir))}" data-hl="${esc(r.route + '|' + r.dir)}">
           <span class="badge ${COC[r.co]}">${esc(r.route)}</span>
-          <span class="dest">${esc(r.dest || '')}<div class="sub">${esc(CO[r.co])}${r.rmk ? ' · ' + esc(r.rmk) : ''}</div></span>
+          <span class="dest">${esc(r.dest || '')}<div class="sub">${singleCo ? (r.rmk ? esc(r.rmk) : '') : esc(CO[r.co]) + (r.rmk ? ' · ' + esc(r.rmk) : '')}</div></span>
           <span class="etas">${chips(r)}</span>
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.route + '|' + r.dir)}" data-gk="${esc(g.key)}" data-dest="${esc(r.dest || '')}" aria-pressed="${on}" aria-label="${on ? '取消收藏' : '收藏班次'}">★</button>
         </li>`;
