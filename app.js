@@ -19,7 +19,8 @@
   const OLD_KEY = 'buseta.saved.v1';
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
-  const BUILD = 'v224';
+  const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
+  const BUILD = 'v225';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -28,6 +29,7 @@
   const STOP_INDEX_BY_ID = new Map();   // 官方 stop id → STOPS index（收藏單一方向要用）
   const MEMBER_DIR = new Map(), SIDES_CACHE = new Map();
   let saved = [], geo = null, geoAt = 0, posErr = false, timer = null, seq = 0;
+  let geoTryAt = 0, geoFixBusy = null;   // 上次試定位嘅時間（成功經 setGeo／失敗經 autoGeo 更新，只用嚟 throttle）
   let PLACES = null, STOP_NAMES = [], STOP_PTS = [];
   const GMB_BY_ID = new Map();          // "route_id|route_seq" → route key（小巴 ETA 只回 id）
   const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, skin: 'default', airportLines: true };
@@ -798,6 +800,7 @@
   function setGeo(g) {
     geo = { lat: g.lat, lon: g.lon, acc: g.acc || null };
     geoAt = Date.now();
+    geoTryAt = geoAt;
     posErr = false;
   }
 
@@ -819,6 +822,23 @@
       );
       setTimeout(() => finish(null), 7000);
     });
+  }
+
+
+  /** 自動更新 GPS：autotick（15 秒）／onResume 共用，GEO_AUTO_MS 節流——失敗都計，唔好每 tick 打一次。
+      force=true（手動 ⟳）跳過節流。模擬位置唔郁。成功先寫 geo，有舊座標就保留。 */
+  async function autoGeo(force) {
+    if (!navigator.geolocation || simOrigin) return false;
+    if (geoFixBusy) return geoFixBusy;
+    if (!force && geoTryAt && Date.now() - geoTryAt < GEO_AUTO_MS) return false;
+    geoTryAt = Date.now();
+    geoFixBusy = (async () => {
+      const pos = await getPosition(force ? undefined : { maximumAge: 60000 });
+      if (pos) { setGeo(pos); saveGeo(); return true; }
+      posErr = true;                      // 保留舊位置，geoTag 會標「更新失敗」
+      return false;
+    })();
+    try { return await geoFixBusy; } finally { geoFixBusy = null; }
   }
 
   const stopDistM = i => {
@@ -982,21 +1002,26 @@
     return best ? best.name : '沙田';
   }
 
-  async function loadWeather() {
+  let wxBusy = null;
+  async function loadWeather(force) {
     const el = document.getElementById('wx');
     if (!el) return;
     if (!prefs.weather) { el.hidden = true; return; }
     el.hidden = false;
-    if (wxCache && Date.now() - wxCache.t < 600000) { paintWeather(el, wxCache.d); return; }
-    try {
-      const d = await getJson(WX_URL);
-      wxCache = { t: Date.now(), d };
-      paintWeather(el, d);
-    } catch {
-      el.innerHTML = '<span class="wxi">🌡</span><span>天氣暫無資料</span>';
-    }
+    if (!force && wxCache && Date.now() - wxCache.t < 600000) { paintWeather(el, wxCache.d); return; }
+    if (wxBusy) return wxBusy;
+    wxBusy = (async () => {
+      try {
+        const d = await getJson(WX_URL);
+        wxCache = { t: Date.now(), d };
+        paintWeather(el, d);
+      } catch {
+        if (wxCache && wxCache.d) paintWeather(el, wxCache.d);   // 抓唔到就保留上次內容，唔好用「暫無資料」蓋走好資料
+        else el.innerHTML = '<span class="wxi">🌡</span><span>天氣暫無資料</span>';
+      }
+    })();
+    try { await wxBusy; } finally { wxBusy = null; }
   }
-
   function paintWeather(el, d) {
     if (!d || !d.temperature) { el.hidden = true; return; }
     const want = wxPlace();
@@ -1017,16 +1042,17 @@
     const paintRange = f => {
       const box = el.querySelector('#wxrange');
       if (!box) return;
-      const day = f && f.d && f.d.days && f.d.days[0];
+      const day = f && f.d ? Wx.dayFor(f.d.days) : null;
       const min = day ? day.min : null, max = day ? day.max : null;
       if (min == null && max == null) { box.textContent = ''; return; }
       box.textContent = (min != null && max != null) ? `${min}–${max}°C`
         : (max != null ? `高 ${max}°C` : `低 ${min}°C`);
-      box.title = `今日預測 最低 ${min != null ? min + '°C' : '—'} · 最高 ${max != null ? max + '°C' : '—'}`;
+      const lab = Wx.dayLabel(day) || '今天';
+      box.title = `${lab}預測 最低 ${min != null ? min + '°C' : '—'} · 最高 ${max != null ? max + '°C' : '—'}`;
     };
-    const have = readFndStore();
-    paintRange(have);
-    if (!(have && have.d && have.d.days && have.d.days[0])) loadFnd().then(paintRange).catch(() => {});
+    /* 即時畫手頭快取，背景再抓最新預報（loadFnd 有 30 分鐘 cache，唔會每個 tick 打網絡） */
+    paintRange(fndCache || readFndStore());
+    loadFnd().then(paintRange).catch(() => {});
   }
 
   /* ---------- 九天天氣預報（#/weather，P9） ---------- */
@@ -4469,22 +4495,18 @@
       const h = location.hash || '#/saved';
       const { kind, key } = parseHash();
       groupCache.clear(); jsonCache.clear(); mtrCache.clear();
+      // ⟳ = 一次過更新 GPS＋天氣＋班次：GPS 強制（模擬位置除外；P5 未揀目的地時唔抓，免無謂權限彈窗），天氣強制繞過 10 分鐘 cache
+      if (!simOrigin && !(h.startsWith('#/dest') && !dest)) await autoGeo(true);
+      loadWeather(true);
       if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) await loadGroupRows(g); }
       else if (kind === 'route') { durCache.clear(); route(); }
       else if (h.startsWith('#/dest')) {
-        // 路線規劃：先重新定位（最多等 6 秒），否則會用最多 24 小時前嘅座標計步行時間
-        if (dest && !simOrigin) {
-          const pos = await getPosition();
-          if (pos) { setGeo(pos); saveGeo(); loadWeather(); }
-          else posErr = true;                      // 保留舊位置，但起點卡會標「更新失敗」
-        }
+        // GPS 已喺上面統一更新；renderDest 重畫起點卡（顯示位置年齡）＋重算旅程
         rowsCache.clear();                         // 攞最新一班車
         renderDest();                              // 重畫起點卡（顯示位置年齡）＋重算旅程
       }
       else if (!h.startsWith('#/search')) await refreshAll();
       else {
-        const pos = await getPosition();
-        if (pos) { setGeo(pos); saveGeo(); loadWeather(); }
         const q = document.getElementById('q');
         if (q && q.value.trim()) runSearch(q.value.trim()); else nearby();
       }
@@ -4497,16 +4519,17 @@
   function autotick() {
     clearInterval(timer);
     armTick();
-    timer = setInterval(() => {
+    timer = setInterval(async () => {
       armTick();
       if (document.hidden) return;
+      await autoGeo(false);   // 5 分鐘節流：未到時即刻 return，唔拖慢每 15 秒班次更新；到時先定位，確保下面用新座標
+      loadWeather();          // 10 分鐘 wxCache 節流：未到時只重畫快取（換地點後會重算最近氣象站）
       const { kind, key } = parseHash();
       if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) loadGroupRows(g); }
       else if ((location.hash || '').startsWith('#/dest')) { if (planRefresh) planRefresh(); }
       else if (!(location.hash || '').startsWith('#/search')) { groupCache.clear(); refreshAll(); }
     }, REFRESH_MS);
   }
-
   /* 下次自動更新倒數：細字放喺 ⟳ 掣下面（nextTickAt 由 autotick／手動更新／resume 重設） */
   let nextTickAt = 0;
   const armTick = () => { nextTickAt = Date.now() + REFRESH_MS; };
@@ -4536,6 +4559,8 @@
     const h = location.hash || '#/saved';
     const { kind, key } = parseHash();
     try {
+      await autoGeo(false);   // 離開超過 5 分鐘先會真的再定位；返嚟即刻用新座標畫班次
+      loadWeather();
       if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) await loadGroupRows(g); }
       else if (kind === 'route') { durCache.clear(); route(); }
       else if (h.startsWith('#/dest')) { if (planRefresh) await planRefresh(); }
@@ -4589,13 +4614,8 @@
   window.addEventListener('unhandledrejection', e => { window.__err = String((e.reason && e.reason.stack) || e.reason); });
       readSaved();
       route();
-      if (prefs.weather && !geo && navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(p => {
-          setGeo({ lat: p.coords.latitude, lon: p.coords.longitude });
-          loadWeather();
-        }, () => {}, { timeout: 6000, maximumAge: 600000 });
-      }
       loadWeather();
+      autoGeo(false).then(fixed => { if (fixed) loadWeather(); });   // 開 app 順手更新 GPS（有快取都更新），成功後重畫做最近氣象站
       /* 班次表（data/schedules.json）要喺路線頁都用得：冷開 P4／P2 時唔會有人叫過 loadSched，
          所以 boot 主動載入，返嚟之後重畫一次（服務時間、繁忙時間 tag 先會出） */
       loadSched().then(() => {

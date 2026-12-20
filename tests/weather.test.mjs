@@ -89,3 +89,15 @@ test('rainChip() only surfaces meaningful rain probability', () => {
   assert.equal(Wx.rainChip('高'), '雨 高');
   assert.equal(Wx.rainChip(''), '');
 });
+
+test('dayFor() picks today, otherwise the first forecast day', () => {
+  const days = Wx.parse(RAW).days;
+  const today = Date.parse('2026-12-12T13:00:00+08:00');   // days[0] is today
+  assert.equal(Wx.dayFor(days, today), days[0]);
+  const nextDay = Date.parse('2026-12-13T13:00:00+08:00'); // HKO issued after 11:30: first day is tomorrow
+  assert.equal(Wx.dayFor(days, nextDay), days[1]);
+  const future = Date.parse('2026-12-20T13:00:00+08:00');  // no today in list -> fall back to first day
+  assert.equal(Wx.dayFor(days, future), days[0]);
+  assert.equal(Wx.dayFor([], today), null);
+  assert.equal(Wx.dayFor(null, today), null);
+});
