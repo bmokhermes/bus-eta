@@ -1,7 +1,7 @@
 {
   "name": "出行通HK by BM",
   "short_name": "出行通HK",
-  "description": "香港巴士實時到站時間 — 九巴及城巴 by BM",
+  "description": "香港巴士＋小巴實時到站、路線規劃 — 九巴／城巴／小巴／嶼巴／鐵巴 by BM",
   "lang": "zh-Hant-HK",
   "start_url": "./",
   "scope": "./",

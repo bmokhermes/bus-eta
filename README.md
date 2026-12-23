@@ -1,6 +1,6 @@
 # 出行通HK by BM · Bus ETA PWA
 
-香港巴士＋專線小巴實時到站時間，九巴（KMB）＋城巴（Citybus）＋綠色專線小巴（GMB）。純靜態 PWA，無 build step、無後端、無 key。
+香港巴士＋專線小巴實時到站時間（九巴／城巴／小巴／嶼巴／港鐵巴士）、路線規劃、附近洗手間／食肆／泊車／加油站同九天天氣預報。純靜態 PWA，無 build step、無後端、無 key。
 
 ## 檔案
 
@@ -9,11 +9,11 @@ index.html            版面
 app.css               樣式（淺色／深色自動跟系統）
 app.js                全部邏輯：資料載入、站點合併、ETA、搜尋、路由
 lib/fare.js           車費純函數（解析、對齊、格式化、加總）— 有單元測試
-tests/                node --test 單元測試（車費）＋ fixture
+tests/                node --test 單元測試（lib/* 純函數＋資料快照完整性）
 sw.js                 service worker：app shell 離線、API 網絡優先＋快取保底
 manifest.webmanifest  PWA manifest（standalone、圖示）
 icons/                icon-192 / icon-512 / maskable / apple-touch
-data/index.json       壓縮後的站＋路線資料（~1.4 MB，gzip 後 ~330 KB）
+data/index.json       壓縮後的站＋路線資料（~1.4 MB，gzip 後 ~410 KB）
 build_data.py         重新抓 data.gov.hk 資料並打包（需要時才跑）
 preview/              手機尺寸截圖
 ```

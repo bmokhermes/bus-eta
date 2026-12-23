@@ -1,5 +1,5 @@
-const SHELL = 'buseta-shell-v225';
-const RUNTIME = 'buseta-runtime-v225';
+const SHELL = 'buseta-shell-v226';
+const RUNTIME = 'buseta-runtime-v226';
 // 食肆快照（data/restaurants.json，1.9 MB / 655 KB gz）放獨立 cache：
 // 只下載一次，之後每次改版都唔會重新拉；用 stale-while-revalidate 更新。
 const FOOD = 'buseta-food-v1';
@@ -77,7 +77,21 @@ self.addEventListener('fetch', e => {
   }
 
   if (url.origin === location.origin) {
-    // network-first so a redeploy is picked up immediately; cache is the offline fallback
+    if (url.pathname.includes('/data/')) {
+      // 資料快照（index/gmb 等約 2.8MB）：cache-first stale-while-revalidate，唔好每次冷開重新下載。
+      // 資料只喺 deploy＋bump 版本嗰陣變，嗰陣新 SW install 會 precache 全部，唔會食舊資料。
+      e.respondWith((async () => {
+        const c = await caches.open(SHELL);
+        const hit = await c.match(req);
+        const net = fetch(req, { cache: 'no-store' })
+          .then(res => { if (res && res.ok) c.put(req, res.clone()).catch(() => {}); return res; })
+          .catch(() => null);
+        if (hit) { net; return hit; }
+        return (await net) || Response.error();
+      })());
+      return;
+    }
+    // shell（html/js/css）：network-first so a redeploy is picked up immediately; cache is the offline fallback
     e.respondWith((async () => {
       try {
         const res = await fetch(req, { cache: 'no-store' });   // ignore HTTP cache: a redeploy must land immediately

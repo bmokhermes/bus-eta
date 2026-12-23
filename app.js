@@ -20,7 +20,7 @@
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
   const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
-  const BUILD = 'v225';
+  const BUILD = 'v226';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -32,7 +32,7 @@
   let geoTryAt = 0, geoFixBusy = null;   // 上次試定位嘅時間（成功經 setGeo／失敗經 autoGeo 更新，只用嚟 throttle）
   let PLACES = null, STOP_NAMES = [], STOP_PTS = [];
   const GMB_BY_ID = new Map();          // "route_id|route_seq" → route key（小巴 ETA 只回 id）
-  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, skin: 'default', airportLines: true };
+  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, wakeLock: false, skin: 'default', airportLines: true };
   let prefs = { ...PREF_DEFAULTS };
   /** 機場／口岸線（A／E／NA）：由 prefs.airportLines 開關決定入唔入路線規劃。
    *  入嘅時候排最低：普通線（0）→ A／E（1）→ NA 通宵（2）。 */
@@ -450,7 +450,7 @@
   }
 
   /** All departures from a stop group: [{co,route,dir,dest,etas:[{eta,rmk,src}]}] */
-  async function fetchGroup(g) {
+  async function fetchGroup(g, tally) {
     const map = new Map();
     const add = (route, dir, st, dest, eta, rmk, src, mi) => {
       const k = route + '|' + dir;                    // merge service-type variants of one direction
@@ -461,6 +461,7 @@
 
     await Promise.all(g.members.map(async i => {
       const id = STOPS[i][1];
+      let badHere = false;
       try {
         if (STOPS[i][0] === 'K') {
           const j = await getJson(API.kmbStop(id));
@@ -479,7 +480,7 @@
           const res = await Promise.all(keys.map(async k => {
             const R = ROUTE_BY_KEY.get(k);
             if (!R) return null;
-            try { return await getJson(API.nlbEta(R.id, id)); } catch { return null; }
+            try { return await getJson(API.nlbEta(R.id, id)); } catch { badHere = true; return null; }
           }));
           res.forEach((j, n) => {
             const R = ROUTE_BY_KEY.get(keys[n]);
@@ -493,7 +494,7 @@
           const keys = STOP_ROUTES[i].filter(k => k.startsWith('M:'));
           const rnos = [...new Set(keys.map(k => (ROUTE_BY_KEY.get(k) || {}).r).filter(Boolean))];
           const scheds = await Promise.all(rnos.map(async rn => {
-            try { return [rn, await mtrSched(rn)]; } catch { return [rn, null]; }
+            try { return [rn, await mtrSched(rn)]; } catch { badHere = true; return [rn, null]; }
           }));
           const byRoute = new Map(scheds);
           for (const k of keys) {
@@ -511,11 +512,12 @@
         } else {
           const keys = STOP_ROUTES[i].filter(k => k.startsWith('C:'));
           const res = await Promise.all(keys.map(async k => {
-            try { return await getJson(API.ctbEta(id, ROUTE_BY_KEY.get(k).r)); } catch { return { data: [] }; }
+            try { return await getJson(API.ctbEta(id, ROUTE_BY_KEY.get(k).r)); } catch { badHere = true; return { data: [] }; }
           }));
           for (const j of res) for (const e of (j.data || [])) add(e.route, e.dir, '', e.dest_tc || e.dest_en, e.eta, e.rmk_tc, String(i), i);
         }
-      } catch { /* one platform failing shouldn't blank the card */ }
+        if (tally) { if (badHere) tally.bad++; else tally.ok++; }
+      } catch { if (tally) tally.bad++; /* one platform failing shouldn't blank the card */ }
     }));
 
     const rows = [...map.values()];
@@ -775,7 +777,7 @@
   /** 任何站都標方向（v156）：同名站靠佢分辨，獨名站就當係「呢個站係邊個方向」。 */
   function dirTag(g) {
     const lbl = groupDirLabel(g);
-    return lbl ? ` <span class="dirchip">${lbl}</span>` : '';
+    return lbl ? ` <span class="dirchip">${esc(lbl)}</span>` : '';
   }
 
   function groupDist(g) {
@@ -893,7 +895,7 @@
     const cache = rgeoLoad();
     if (cache[cell] && Date.now() - cache[cell].t < 30 * 864e5) return cache[cell].n;
     try {
-      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${pt.lat.toFixed(5)}&longitude=${pt.lon.toFixed(5)}&localityLanguage=zh`, { cache: 'no-store' });
+      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${pt.lat.toFixed(3)}&longitude=${pt.lon.toFixed(3)}&localityLanguage=zh`, { cache: 'no-store' });
       if (!r.ok) return '';
       const d = await r.json();
       /* 行政區堆疊尾段係 [區域?, 區]；直接取尾兩個會變「深水埗區 · 深水埗」。
@@ -1247,21 +1249,22 @@
   }
 
   const groupCache = new Map();
-  async function groupRows(g) {
+  async function groupRows(g, tally) {
     const c = groupCache.get(g.key);
     if (c && Date.now() - c.t < 8000) return c.rows;
-    const rows = await fetchGroup(g);
+    const rows = await fetchGroup(g, tally);
     groupCache.set(g.key, { t: Date.now(), rows });
     return rows;
   }
 
   async function refreshAll() {
+    const tally = { ok: 0, bad: 0 };
     const my = ++seq;
-    await Promise.all([refreshTrips(my), refreshCards(my)]);
-    if (my === seq) stamp();
+    await Promise.all([refreshTrips(my, tally), refreshCards(my, tally)]);
+    if (my === seq) stamp(tally);
   }
 
-  async function refreshTrips(my) {
+  async function refreshTrips(my, tally) {
     const list = trips();
     if (!list.length) return;
     const byStop = new Map();
@@ -1273,7 +1276,7 @@
       const g = GROUP_BY_KEY.get(k);
       if (!g) return;
       try {
-        const rows = await groupRows(g);
+        const rows = await groupRows(g, tally);
         if (my !== seq) return;
         for (const n of ns) {
           const li = $view.querySelector(`[data-tr="${n}"]`);
@@ -1301,7 +1304,7 @@
     }));
   }
 
-  async function refreshCards(my) {
+  async function refreshCards(my, tally) {
     const cards = [...$view.querySelectorAll('[data-g]')];
     await Promise.all(cards.map(async c => {
       const g0 = GROUP_BY_KEY.get(c.dataset.g);
@@ -1310,7 +1313,7 @@
       const ul = c.querySelector('.rows');
       if (!g || !ul) return;
       try {
-        const rows = await groupRows(g);
+        const rows = await groupRows(g, tally);
         if (my !== seq) return;
         ul.innerHTML = rows.slice(0, 5).map(r => `<li class="row rowlink" data-route="${esc(routeKeyFor(g, r.route, r.dir))}">
             <span class="badge ${COC[r.co]}">${esc(r.route)}</span>
@@ -1337,14 +1340,18 @@
     }, 300);
   }
 
-  function stamp() {
+  let etaGoodAt = 0;
+  function stamp(tally) {
     const el = document.getElementById('stamp');
     if (!el) return;
-    el.textContent = navigator.onLine
-      ? '更新 ' + new Date().toLocaleTimeString('zh-HK', { hour12: false })
-      : '離線 · 顯示已儲存資料';
+    if (!navigator.onLine) { el.textContent = '離線 · 顯示已儲存資料'; return; }
+    if (tally && tally.bad > 0 && !tally.ok) {           // 成版都抓唔到：唔好扮啱啱更新咗
+      el.textContent = etaGoodAt ? '未能更新 · 顯示 ' + new Date(etaGoodAt).toLocaleTimeString('zh-HK', { hour12: false }) + ' 資料' : '未能取得資料';
+      return;
+    }
+    etaGoodAt = Date.now();
+    el.textContent = '更新 ' + new Date().toLocaleTimeString('zh-HK', { hour12: false }) + (tally && tally.bad > 0 ? ' · 部份資料未取得' : '');
   }
-
   /* ---------- stop page ---------- */
   /** P3 站 ID：一個站可能合併咗幾個月台（屯門公路轉車站 25 個），預設只出 4 個，撳「＋N」展開。
       撳一下 copy（方便報問題／對官方 API）。 */
@@ -1403,7 +1410,7 @@
         ${sides ? `<div class="sidesave" id="sidesave">
           <span class="ss-lbl">顯示</span>
           <button class="ss-b" data-f="">全部</button>
-          ${sides.map(x => `<button class="ss-b" data-f="${esc(x.dir)}">${x.dir}</button>`).join('')}
+          ${sides.map(x => `<button class="ss-b" data-f="${esc(x.dir)}">${esc(x.dir)}</button>`).join('')}
         </div>` : ''}
         <ul class="rows" id="srows"><li class="row"><span class="dest muted">載入中…</span></li></ul>
       </div>
@@ -1442,14 +1449,34 @@
   let hlCtx = null;               // { groupKey, hl, until } — survives the 15 s auto-refresh
   let pinCtx = null;              // { groupKey, key } — stays pinned to the top until you leave the stop
 
+  /* 等車唔熄屏（opt-in，設定「等車唔熄屏」）：下一班 ≤3 分鐘攞 wake lock，≤1 分鐘震一次；離開頁面即放返。 */
+  let wakeSentinel = null, wakeTier = 99;
+  function releaseWakeLock() {
+    wakeTier = 99;
+    if (!wakeSentinel) return;
+    const s = wakeSentinel; wakeSentinel = null;
+    try { s.release().catch(() => {}); } catch { /* ignore */ }
+  }
+  async function updateWakeLock(mins) {
+    const want = !!(prefs.wakeLock && mins != null && mins <= 3);
+    if (want) {
+      if (mins <= 1 && wakeTier > 1 && navigator.vibrate) { try { navigator.vibrate(180); } catch { /* ignore */ } }
+      if (!wakeSentinel && navigator.wakeLock) {
+        try { wakeSentinel = await navigator.wakeLock.request('screen'); wakeSentinel.addEventListener('release', () => { wakeSentinel = null; }); } catch { wakeSentinel = null; }
+      }
+    } else if (wakeSentinel) releaseWakeLock();
+    wakeTier = mins == null ? 99 : mins;
+  }
+
   async function loadGroupRows(g, hl) {
     seq++;                                   // 令其他頁未完成嘅 render 失效
     const ul = document.getElementById('srows');
     if (!ul) return;
     const active = (hl || (hlCtx && hlCtx.groupKey === g.key && Date.now() < hlCtx.until ? hlCtx.hl : '')) || '';
     const pinned = pinCtx && pinCtx.groupKey === g.key ? pinCtx.key : '';
+    const tally = { ok: 0, bad: 0 };
     try {
-      const rows = await fetchGroup(g);
+      const rows = await fetchGroup(g, tally);
       /* 每個 route|dir 屬於邊個方向：由 static 資料（邊幾個月台有呢條線）決定。
          ETA API 有時漏一個月台，靠佢判斷方向會一時一樣，所以唔用。 */
       const sideVotes = new Map();
@@ -1540,7 +1567,7 @@
           (buckets.has(d) ? buckets.get(d) : rest).push(r);
         }
         const head = (dir, n, ids) => `<li class="sechead" data-dir="${esc(dir)}">
-            <span>${dir}</span><span class="sc-n">${n} 條線</span>
+            <span>${esc(dir)}</span><span class="sc-n">${n} 條線</span>
             ${ids ? `<button class="pin sidesave-b${isStopSaved(g.key, ids) ? ' on' : ''}" data-side="${esc(ids.join(','))}" aria-pressed="${isStopSaved(g.key, ids)}" aria-label="收藏 ${esc(dir)} 方向">★</button>` : ''}
           </li>`;
         listHtml = [...buckets].filter(([dir, rs]) => rs.length && (!want || want === dir)).map(([dir, rs]) => {
@@ -1564,6 +1591,10 @@
         };
       });
       try {
+        const wms = rows.flatMap(x => x.etas || []).map(x => (new Date(x.eta).getTime() - Date.now()) / 60000).filter(m => Number.isFinite(m) && m >= -1);
+        updateWakeLock(wms.length ? Math.min(...wms) : null);
+      } catch { /* 螢幕常亮只係輔助，唔好拖垮列表 */ }
+      try {
         const r0 = rows[0];
         const firstTxt = !r0 ? '暫時冇班次資料'
           : (r0.etas.length
@@ -1572,10 +1603,11 @@
         announce(`${g.name}：${rows.length} 條路線，${firstTxt}`);
       } catch { /* announce 只係輔助，唔好拖垮列表 */ }
     } catch (e) {
+      tally.bad++;
       window.__busErr = String((e && e.stack) || e);
       ul.innerHTML = '<li class="row"><span class="dest warn">未能取得資料，請檢查網絡</span></li>';
     }
-    stamp();
+    stamp(tally);
     if (active) {
       const row = ul.querySelector('.row.hl');
       if (row && hl) setTimeout(() => row.scrollIntoView({ block: 'center' }), 60);   // only on arrival
@@ -2594,6 +2626,7 @@
     planRefresh = async () => {
       const cards = [...slot.querySelectorAll('.jcard')].filter(c => c._state && c.isConnected);
       if (!cards.length) return false;
+      const tally = { ok: 0, bad: 0 };
       rowsCache.clear(); jsonCache.clear(); mtrCache.clear();
       await Promise.all(cards.map(async card => {
         const st = card._state;
@@ -2601,10 +2634,10 @@
           const nx = await judge({ kind: st.x.kind, j: st.x.j });
           if (!card.isConnected) return;
           st.x.a = nx.a; st.x.b = nx.b; st.x.c = nx.c;
-          paint(card, st.x, st.bad);
-        } catch { /* 一張卡失敗唔影響其他 */ }
+          paint(card, st.x, st.bad); tally.ok++;
+        } catch { tally.bad++; /* 一張卡失敗唔影響其他 */ }
       }));
-      stamp();
+      stamp(tally);
       return true;
     };
   }
@@ -2628,6 +2661,7 @@
         ${row('groupDirs', '同一路線合併', '同一路線嘅唔同方向／站合併成一組')}
         ${row('swapTrip', '站名排前', '我嘅班次入面，站名做主行、目的地做副行（熄咗就相反）')}
         ${row('showFare', '顯示車費', '路線頁同旅程卡顯示九巴分段車費（成人八達通上車票價）')}
+        ${row('wakeLock', '等車唔熄屏', '車站頁下一班車 3 分鐘內到達時螢幕保持亮住，1 分鐘內到達會震一次。預設熄')}
         ${row('airportLines', '路線規劃包含機場線', 'A／E／NA（機場、東涌、口岸）線都會計入路線規劃，但排最低：A／E 之後到 NA 通宵線。熄咗就唔計（目的地本身係機場／口岸例外）')}
         <div class="setrow">
           <div class="grow"><div class="setlabel">設計風格</div>
@@ -2682,6 +2716,10 @@
         <div class="setrow"><div class="grow">
           <div class="setlabel">頁面編號</div>
           <div class="meta">${PAGE_IDS.map(([id, name]) => `<b>${id}</b> ${esc(name)}`).join('　·　')}</div>
+        </div></div>
+        <div class="setrow"><div class="grow">
+          <div class="setlabel">私隱</div>
+          <div class="meta">計算步行時間同區名時，你目前座標會送去 OpenStreetMap（Valhalla／OSRM）同 BigDataCloud；地址搜尋會經 Photon。地圖按鈕要撳先會開 Google 地圖。</div>
         </div></div>
         <div class="setrow setfoot">
           <div class="grow meta">版本 ${BUILD}</div>
@@ -3112,14 +3150,25 @@
       list.sort((a, b) => (a.m ?? 0) - (b.m ?? 0) || a.name.localeCompare(b.name));
     }
 
-    listBox.innerHTML = note + `<div class="group">${list.map(t => `
+    listBox.innerHTML = note + `<div class="group">${list.map(t => {
+      let addr = t.addr || '';
+      if (t.kind === 'MTR') {
+        addr = addr.replace(/^站內洗手間[:：]\s*/, '').replace(/^Station Concourse\s*/i, '')
+          .replace(/\s*\((Paid|Unpaid) Area\)\s*$/i, '').trim() || '站內';
+      }
+      const paid = /paid area/i.test(t.addr || '');
+      const sub = esc(addr)
+        + (paid ? ' · <b class="paidtag">收費區</b>' : (/unpaid area/i.test(t.addr || '') ? ' · <b class="paidtag free">非收費區</b>' : ''))
+        + (t.hours ? ' · ' + esc(t.hours) : '');
+      return `
       <div class="hit pairhit">
         <button class="t linkish" data-lat="${t.lat}" data-lon="${t.lon}">
           <div class="n">${t.kind === 'MTR' ? '🚇 ' : ''}${esc(t.name)}${t.m != null ? ` <span class="dist">${walkLabel({ m: t.m, s: t.s || 0 })}</span>` : ''}</div>
-          <div class="s">${esc(t.addr)}${/paid area/i.test(t.addr) ? ' · <b class="paidtag">收費區</b>' : (/unpaid area/i.test(t.addr) ? ' · <b class="paidtag free">非收費區</b>' : '')}${t.hours ? ' · ' + esc(t.hours) : ''}</div>
+          <div class="s">${sub}</div>
         </button>
         <a class="mapbtn" href="https://www.google.com/maps/dir/?api=1&destination=${t.lat},${t.lon}&travelmode=walking" target="_blank" rel="noopener">路線</a>
-      </div>`).join('')}</div>`;
+      </div>`;
+    }).join('')}</div>`;
     listBox.querySelectorAll('[data-lat]').forEach(btn => btn.onclick = () => {
       window.open(`https://www.google.com/maps/search/?api=1&query=${btn.dataset.lat},${btn.dataset.lon}`, '_blank', 'noopener');
     });
@@ -3480,14 +3529,29 @@
   function routesTouching(sets, strictSets) {
     const hits = [];
     for (const r of ROUTES) {
-      const pos = [];
-      let ok = true, loose = 0;
+      /* 每邊攞全部命中站序，再由頭揀第一個 ≥ 上一個嘅，組成非遞減序列。
+         只攞第一個命中會誤剔：目的地集合有個早站、但上車站之後仲有另一個落車站嗰陣，
+         pos 倒轉就當反方向剔走（離線 probe：約 3.3% 有序站對中招）。 */
+      const allHits = [];
+      let ok = true;
       for (let k = 0; k < sets.length; k++) {
-        let hit = -1;
-        for (let n = 0; n < r.p.length; n++) if (sets[k].has(r.p[n])) { hit = n; break; }
-        if (hit < 0) { ok = false; break; }
-        pos.push(hit);
-        if (strictSets && strictSets[k] && !strictSets[k].has(r.p[hit])) loose += 1;
+        const arr = [];
+        for (let n = 0; n < r.p.length; n++) if (sets[k].has(r.p[n])) arr.push(n);
+        if (!arr.length) { ok = false; break; }
+        allHits.push(arr);
+      }
+      if (!ok) continue;
+      let pos = [];
+      let prev = -1, loose = 0;
+      for (let k = 0; k < sets.length; k++) {
+        const pick = allHits[k].find(n => n >= prev);
+        if (pick == null) {   // 冇非遞減配對（循環線繞圈嗰種）：退返第一個命中嗰對，交 downstream 判循環線例外
+          pos = allHits.map(a => a[0]);
+          loose = allHits.reduce((acc, a, kk) => acc + ((strictSets && strictSets[kk] && !strictSets[kk].has(r.p[a[0]])) ? 1 : 0), 0);
+          break;
+        }
+        pos.push(pick); prev = pick;
+        if (strictSets && strictSets[k] && !strictSets[k].has(r.p[pick])) loose += 1;
       }
       if (ok) hits.push({ r, pos, loose });
     }
@@ -3504,7 +3568,6 @@
     });
     return hits;
   }
-
   /* 同一個 row 用喺所有「路線」結果（單字詞搜尋、兩地搜尋都一樣）：
      公司 chip + 路線號 + 起→終 + tag + 班次 + ★，額外資訊用 opts.extra 塞一行。 */
   function routeRowHtml(r, opts) {
@@ -4117,10 +4180,10 @@
   }
 
   /** 最近站嘅即時班次 —— 同「我的班次」用同一套 chips（即將／5 分／11 分）。 */
-  async function fillNearChips(r, n) {
+  async function fillNearChips(r, n, keep) {
     const el = document.getElementById('njchips');
     if (!el) return;
-    el.innerHTML = '<span class="eta none">…</span>';
+    if (!keep) el.innerHTML = '<span class="eta none">…</span>';
     try {
       /* 同「我的班次」完全一樣嘅來源：睇呢個站所有路線嘅到站，揀返自己嗰條 */
       const i = r.p[n];
@@ -4129,6 +4192,21 @@
       const row = rows.find(x => x.route === r.r && (x.dir === r.b || !x.dir)) || rows.find(x => x.route === r.r);
       el.innerHTML = (row && row.etas && row.etas.length) ? chips(row) : '<span class="eta none">—</span>';
     } catch { el.innerHTML = '<span class="eta none">—</span>'; }
+  }
+
+
+  let njBusy = false;
+  /** 路線頁自動更新：只 patch「最近嘅站」班次 chips，唔成頁重畫（scroll／標題縮放照舊）。 */
+  async function patchNearChips() {
+    const el = document.getElementById('njchips'), btn = document.getElementById('nearjump');
+    if (!el || !btn || njBusy) return;
+    const m = (location.hash || '').match(/^#\/route\/(.+)$/);
+    if (!m) return;
+    let r = null;
+    try { r = ROUTE_BY_KEY.get(decodeURIComponent(m[1].split('?')[0])); } catch { return; }
+    if (!r) return;
+    njBusy = true;
+    try { await fillNearChips(r, +btn.dataset.jump || 0, true); } finally { njBusy = false; }
   }
 
   /* ---------- P4 頂部凍結 ---------- */
@@ -4364,6 +4442,7 @@
 
   function route() {
     seq++;
+    releaseWakeLock();
     const h = location.hash || '#/saved';
     const m = h.match(/^#\/(stop|route)\/(.+)$/);
     if (!h.startsWith('#/route')) p4Flash = { k: '', n: -1 };   // 離開路線頁就清紅標
@@ -4431,6 +4510,7 @@
       sw.classList.toggle('on', !!prefs[key]);
       sw.setAttribute('aria-checked', String(!!prefs[key]));
       if (key === 'weather') loadWeather();
+      if (key === 'wakeLock' && !prefs.wakeLock) releaseWakeLock();
       if (key === 'showFare') route();
       return;
     }
@@ -4527,6 +4607,7 @@
       const { kind, key } = parseHash();
       if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) loadGroupRows(g); }
       else if ((location.hash || '').startsWith('#/dest')) { if (planRefresh) planRefresh(); }
+      else if (kind === 'route') patchNearChips();
       else if (!(location.hash || '').startsWith('#/search')) { groupCache.clear(); refreshAll(); }
     }, REFRESH_MS);
   }
@@ -4564,7 +4645,11 @@
       if (kind === 'stop') { const g = GROUP_BY_KEY.get(key); if (g) await loadGroupRows(g); }
       else if (kind === 'route') { durCache.clear(); route(); }
       else if (h.startsWith('#/dest')) { if (planRefresh) await planRefresh(); }
-      else if (!h.startsWith('#/search')) await refreshAll();
+      else if (h.startsWith('#/search')) {
+        const q = document.getElementById('q');
+        if (q && !q.value.trim() && document.activeElement !== q) nearby();   // 打字中／有查詢詞就唔郁佢
+      }
+      else await refreshAll();
     } catch { /* 一次失敗唔好影響畫面 */ }
   }
   addEventListener('visibilitychange', () => { if (!document.hidden) onResume(); });
@@ -4611,7 +4696,7 @@
       readGeo();
       showVer();
       healStaleShell();
-  window.addEventListener('unhandledrejection', e => { window.__err = String((e.reason && e.reason.stack) || e.reason); });
+      window.addEventListener('unhandledrejection', e => { window.__err = String((e.reason && e.reason.stack) || e.reason); });
       readSaved();
       route();
       loadWeather();
