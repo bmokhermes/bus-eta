@@ -20,7 +20,7 @@
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
   const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
-  const BUILD = 'v227';
+  const BUILD = 'v228';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3964,7 +3964,7 @@
       return `<div class="hit statichit${here && g.key === here ? ' here' : ''}" data-row="${k}">
           <span class="co num">${k + 1}</span>
           <button class="t linkish" data-g="${esc(g.key)}"><div class="n">${esc(g.name)}${!isVar && n === nearIdx ? ' <span class="nearest">最近</span>' : ''}${dm != null ? ` <span class="dist">${fmtDist(dm)}</span>` : ''}</div></button>
-          ${isVar ? '' : `<span class="pmeta"><span class="fare" data-fare-i="${n}"></span><span class="dur"><span data-dur="${n}">…</span><span class="from" data-from="${n}"></span></span></span>`}
+          <span class="pmeta">${isVar ? '' : `<span class="fare" data-fare-i="${n}"></span><span class="dur"><span data-dur="${n}">…</span><span class="from" data-from="${n}"></span></span>`}${mapBtn(g)}</span>
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-pressed="${on}" aria-label="${on ? '取消收藏' : '收藏班次'}">★</button>
         </div>`;
     }).join('');

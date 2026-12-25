@@ -760,6 +760,10 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
   .wx .wxdesc{white-space:normal; overflow:visible; text-overflow:clip; line-height:1.2}
 }
 /* P4 站列：窄機將 fare／dur 移落第二行，站名獨佔第一行可以完整換行（原本 320px 得 67px） */
+.hit.statichit .t.linkish{position:relative; z-index:1}       /* 同 .mapbtn::after 重疊時，站名優先 */
+.hit.statichit .pmeta{display:flex; align-items:center; gap:10px; min-width:0}
+.hit.statichit .pmeta .mapbtn{margin-left:auto; padding:5px 7px; font-size:var(--fs-mini)}
+.hit.statichit .pmeta .mapbtn::after{inset:-8px -8px}
 .hit.statichit .t.linkish .n{white-space:normal; overflow:visible; text-overflow:clip; line-height:1.3}
 @media (max-width:420px){
   .hit.statichit{
@@ -769,7 +773,7 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
   }
   .statichit .co.num{grid-column:1; grid-row:1 / span 2; align-self:start; padding-top:2px}
   .statichit .t.linkish{grid-column:2; grid-row:1; padding:0; font-size:var(--fs-mini)}
-  .statichit .pmeta{grid-column:2; grid-row:2; display:flex; align-items:center; gap:10px}
+  .statichit .pmeta{grid-column:2; grid-row:2}
   .statichit .pmeta .fare{min-width:0; text-align:left}
   .statichit .pmeta .dur{min-width:0; flex-direction:row; align-items:baseline; gap:4px}
   .statichit .pin{grid-column:3; grid-row:1 / span 2; align-self:center}
