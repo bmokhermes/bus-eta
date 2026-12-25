@@ -19,10 +19,12 @@
   --co-nlb:#2b59a8; --co-nlb-on:#fff; --co-nlb-ink:#16367a;
   --co-mtr:#8b4513; --co-mtr-on:#fff; --co-mtr-ink:#6b3410;
   --radius:16px; --shadow:0 1px 2px rgba(16,32,44,.06),0 8px 24px rgba(16,32,44,.06);
+  --fs-mini:12px; --theme-color:#0d97ab;
 }
 @media (prefers-color-scheme: dark){
   :root{ --bg:#101418; --card:#171d23; --ink:#eef3f7; --ink2:#93a1ae; --line:#252e37;
          --accent:#3ad4e6; --accent-ink:#3ad4e6; --accent-soft:#0f2f36; --warn:#e79a63;
+         --theme-color:#101418;
          --danger:#ff9d95; --danger-soft:#4a1f1c;
          --sim-bg:#3a2c10; --sim-line:#6b5320; --sim-fg:#e6b3aa;
          --paid:#e79a63; --ok:#3fb97f;
@@ -118,11 +120,11 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .ss-b{font-size:11.5px;line-height:1.2;padding:4px 9px;border-radius:999px;border:1px solid var(--line);
   background:transparent;color:var(--ink2);cursor:pointer;font-family:inherit}
 .ss-b.on{border-color:var(--accent-ink);color:var(--accent-ink);background:var(--accent-soft);font-weight:700}
-.dirchip{font-size:11.5px; font-weight:600; color:var(--ink2); border:1px solid var(--line);
+.dirchip{font-size:var(--fs-mini); font-weight:600; color:var(--ink2); border:1px solid var(--line);
   border-radius:5px; padding:0 4px; margin-left:3px; vertical-align:1.5px; white-space:nowrap}
 .ids{display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:6px}
-.idslbl{font-size:11px; color:var(--ink2); margin-right:1px}
-.idchip{font:500 11px/1.35 ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; letter-spacing:.2px;
+.idslbl{font-size:var(--fs-mini); color:var(--ink2); margin-right:1px}
+.idchip{font:500 var(--fs-mini)/1.35 ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; letter-spacing:.2px;
   color:var(--ink2); background:transparent; border:1px solid var(--line); border-radius:6px; padding:2px 6px; cursor:pointer}
 .idchip:active{background:var(--line)}
 .idchip{position:relative}
@@ -160,13 +162,13 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .pin.on{color:var(--star-on)}
 .mapbtn{
   display:inline-flex; align-items:center; gap:3px; margin-left:7px; vertical-align:1px;
-  font-size:11px; font-weight:700; text-decoration:none; letter-spacing:.2px;
+  font-size:var(--fs-mini); font-weight:700; text-decoration:none; letter-spacing:.2px;
   color:var(--accent-ink); background:var(--accent-soft); border-radius:8px; padding:3px 7px;
   position:relative;
 }
 .mapbtn::after{content:''; position:absolute; inset:-11px -8px}
 .mapbtn:active{transform:scale(.96)}
-.hint{font-size:11.5px; color:var(--ink2); text-align:center; padding:2px 4px 8px; line-height:1.5}
+.hint{font-size:var(--fs-mini); color:var(--ink2); text-align:center; padding:2px 4px 8px; line-height:1.5}
 .sr-only{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hit.statichit{padding:0 10px 0 14px}
 /* P4 路線頁：站列矮啲（原本每行 ~44px，一屏只見 7–8 個站） */
@@ -181,7 +183,7 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .njbody{flex:1; min-width:0; text-align:left; background:none; border:0; padding:10px 12px 10px 16px; cursor:pointer; color:var(--ink)}
 .njbody:active{background:var(--accent-soft)}
 .jrow1{display:flex; margin-bottom:4px}
-.jtag{font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:999px;
+.jtag{font-size:var(--fs-mini); font-weight:700; padding:2px 7px; border-radius:999px;
   background:var(--accent-soft); color:var(--accent-ink);
   border:1px solid color-mix(in srgb, var(--accent) 30%, transparent)}
 .jrow2{display:flex; align-items:baseline; gap:6px; font-size:14.5px; min-width:0}
@@ -263,7 +265,7 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .eta small{font-size:11px; font-weight:600; color:var(--ink2); margin-left:1px}
 .eta.soon{color:var(--accent-ink)}
 .eta.none{font-weight:600; font-size:13px; color:var(--ink2); min-width:0; text-align:right}
-.sub{font-size:11.5px; color:var(--ink2); font-variant-numeric:tabular-nums}
+.sub{font-size:var(--fs-mini); color:var(--ink2); font-variant-numeric:tabular-nums}
 
 .empty{padding:36px 20px; text-align:center; color:var(--ink2); font-size:14px; line-height:1.7}
 .empty b{display:block; color:var(--ink); font-size:16px; margin-bottom:6px}
@@ -287,7 +289,7 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 }
 .hit:first-of-type{border-radius:var(--radius) var(--radius) 0 0}
 .hit:last-of-type{border-bottom:0; border-radius:0 0 var(--radius) var(--radius)}
-.hit .co{font-size:11px; font-weight:700; padding:3px 7px; border-radius:6px; background:var(--accent-soft); color:var(--accent-ink); white-space:nowrap}
+.hit .co{font-size:var(--fs-mini); font-weight:700; padding:3px 7px; border-radius:6px; background:var(--accent-soft); color:var(--accent-ink); white-space:nowrap}
 /* 公司 chip（實色）＋ 路線號 badge（白底 + 品牌色框字），全部用 --co-* tokens，
    所有營運商同一個模板；新公司只需加一組 token。 */
 .co.gmb{background:var(--co-gmb); color:var(--co-gmb-on)}
@@ -308,14 +310,14 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 .backline{display:flex;align-items:center;gap:8px;margin:0 0 12px}
 .backline button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:7px 12px;font-size:14px}
 .backline .t{font-size:14px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.updated{ text-align:center; font-size:11.5px; color:var(--ink2); padding:6px 0 2px; font-variant-numeric:tabular-nums}
+.updated{ text-align:center; font-size:var(--fs-mini); color:var(--ink2); padding:6px 0 2px; font-variant-numeric:tabular-nums}
 .tabbar{
   position:fixed; left:0; right:0; bottom:0; z-index:20; display:flex;
   background:color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter:blur(12px);
   border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom);
 }
 .tab{
-  flex:1; border:0; background:none; color:var(--ink2); font-size:11.5px; font-weight:600;
+  flex:1; border:0; background:none; color:var(--ink2); font-size:var(--fs-mini); font-weight:600;
   padding:4px 0 8px; display:flex; flex-direction:column; align-items:center; gap:1px; cursor:pointer;
 }
 .tab span{font-size:36px; line-height:1.05}
@@ -531,13 +533,13 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .wd-h{display:flex; align-items:baseline; gap:8px}
 .wd-h b{font-size:14px; font-weight:700}
 .wd.on .wd-h b{color:var(--accent-ink)}
-.wd-date{font-size:11.5px; color:var(--ink2); font-variant-numeric:tabular-nums; flex:1; min-width:0;
+.wd-date{font-size:var(--fs-mini); color:var(--ink2); font-variant-numeric:tabular-nums; flex:1; min-width:0;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .wd-t{font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap}
 .wd-b{display:flex; gap:7px; align-items:flex-start; margin-top:5px}
 .wd-i{font-size:15px; line-height:1.35; flex:0 0 auto; color:var(--ink2)}
 .wd-desc{font-size:13.5px; line-height:1.45}
-.wd-meta{font-size:11.5px; color:var(--ink2); margin-top:4px; padding-left:22px; font-variant-numeric:tabular-nums}
+.wd-meta{font-size:var(--fs-mini); color:var(--ink2); margin-top:4px; padding-left:22px; font-variant-numeric:tabular-nums}
 .wd .rage{color:var(--warn); font-weight:700; margin-left:6px; white-space:nowrap}
 
 /* 兩地搜尋：段落副標題、上／落車標記 */
@@ -565,6 +567,7 @@ html[data-skin="chase"]{
   --ink:#101820; --ink2:#676c6f; --line:#bcbcbc;
   --accent:#0060f0; --accent-ink:#0a4386; --accent-soft:#e8f1ff; --warn:#d56b01;
   --radius:6px; --shadow:0 1px 3px rgba(0,0,0,.08); --band:#0060f0;
+  --theme-color:#0060f0;
   --chase-sans:"Open Sans",-apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans HK","Noto Sans CJK TC",sans-serif;
 }
 @media (prefers-color-scheme: dark){
@@ -572,7 +575,7 @@ html[data-skin="chase"]{
     --bg:#06162b; --card:#0b2445;
     --ink:#eef3f7; --ink2:#a7bbd6; --line:#1e3c66;
     --accent:#71b8ff; --accent-ink:#8fc8ff; --accent-soft:#10315c; --warn:#f0a45c;
-    --shadow:0 1px 3px rgba(0,0,0,.35); --band:#0b4fc4;
+    --shadow:0 1px 3px rgba(0,0,0,.35); --band:#0b4fc4; --theme-color:#06162b;
   }
 }
 html[data-skin="chase"] body{font-family:var(--chase-sans); font-size:15.5px; line-height:1.5}
@@ -640,6 +643,7 @@ html[data-skin="wise"]{
   --ink:#0e0f0c; --ink2:#5c5e5a; --line:#d5d8d0;
   --accent:#9fe870; --accent-ink:#163300; --accent-soft:#e2f6d5; --warn:#b86700;
   --radius:24px; --shadow:none;
+  --theme-color:#9fe870;
   --wise-sans:"Inter",-apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans HK","Noto Sans CJK TC",sans-serif;
 }
 @media (prefers-color-scheme: dark){
@@ -647,7 +651,7 @@ html[data-skin="wise"]{
     --bg:#0e0f0c; --card:#191b16;
     --ink:#f3f5ef; --ink2:#b6b8b1; --line:#2b2f27;
     --accent:#9fe870; --accent-ink:#cdffad; --accent-soft:#23301a; --warn:#ffd11a;
-    --shadow:none;
+    --shadow:none; --theme-color:#0e0f0c;
   }
 }
 html[data-skin="wise"] body{font-family:var(--wise-sans); font-size:15.5px; line-height:1.5}
@@ -747,3 +751,26 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
 @media (prefers-color-scheme: dark){:root{--star-on:#f5b301}}
 /* 洗手間副行要換行（唔好俾後段 .hit .t .s 嘅 nowrap 蓋過，id 特異度贏硬） */
 #tlist .pairhit .t .s{white-space:normal; line-height:1.5}
+
+/* v227 review：站名唔好俾 right-column 迫到 ellipsis（-.hit .t .n 嘅 nowrap） */
+.hit.stophit .t .n, .hit.stophit .t .s{white-space:normal; overflow:visible; text-overflow:clip; line-height:1.35}
+.hit.stophit .t .s{margin-top:2px}
+/* 320px 天氣 bar：濕度唔好被截 2px，轉做兩行顯示全文 */
+@media (max-width:360px){
+  .wx .wxdesc{white-space:normal; overflow:visible; text-overflow:clip; line-height:1.2}
+}
+/* P4 站列：窄機將 fare／dur 移落第二行，站名獨佔第一行可以完整換行（原本 320px 得 67px） */
+.hit.statichit .t.linkish .n{white-space:normal; overflow:visible; text-overflow:clip; line-height:1.3}
+@media (max-width:420px){
+  .hit.statichit{
+    display:grid; grid-template-columns:22px minmax(0,1fr) auto;
+    grid-template-rows:auto auto; column-gap:8px; row-gap:1px;
+    padding:6px 10px 6px 14px; align-items:center;
+  }
+  .statichit .co.num{grid-column:1; grid-row:1 / span 2; align-self:start; padding-top:2px}
+  .statichit .t.linkish{grid-column:2; grid-row:1; padding:0; font-size:var(--fs-mini)}
+  .statichit .pmeta{grid-column:2; grid-row:2; display:flex; align-items:center; gap:10px}
+  .statichit .pmeta .fare{min-width:0; text-align:left}
+  .statichit .pmeta .dur{min-width:0; flex-direction:row; align-items:baseline; gap:4px}
+  .statichit .pin{grid-column:3; grid-row:1 / span 2; align-self:center}
+}

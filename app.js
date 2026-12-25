@@ -20,7 +20,7 @@
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
   const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
-  const BUILD = 'v226';
+  const BUILD = 'v227';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -102,7 +102,6 @@
     chase: 'https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700&display=swap',
     wise: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;600;900&display=swap',
   };
-  const SKIN_COLOR = { default: '#0d97ab', chase: '#0060f0', wise: '#9fe870' };
   function applySkin() {
     const skin = SKIN_FONTS[prefs.skin] ? prefs.skin : 'default';
     document.documentElement.dataset.skin = skin;
@@ -122,9 +121,14 @@
       link.remove();
     }
     const mt = document.querySelector('meta[name="theme-color"]');
-    if (mt) mt.content = SKIN_COLOR[skin] || SKIN_COLOR.default;
+    if (mt) {
+      const tc = getComputedStyle(document.documentElement).getPropertyValue('--theme-color').trim();
+      if (tc) mt.content = tc;
+    }
   }
   applySkin();
+  const darkMq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+  if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', applySkin);
   if (!prefs._mig2) {                                 // 一次性：舊預設步行速度 0.5 → 1.0 m/s
     if (Number(prefs.walkSpeed) === 0.5) prefs.walkSpeed = 1.0;
     prefs._mig2 = 1;
@@ -1527,9 +1531,13 @@
       const rowHtml = r => {
         const on = isTripSaved(g.key, r.route, r.dir);
         const isHl = active && active === r.route + '|' + r.dir;
+        /* 週末／平日限制已經由 chips() 出「假日先有／平日先有」（title 帶原文），
+           副行唔好再重複印同一句 「服務只限於星期六、日及公眾假期」。 */
+        const st = !r.etas.length && window.Eta ? Eta.statusFor(r) : null;
+        const rmk = st && (st.kind === 'weekendOnly' || st.kind === 'weekdayOnly') ? '' : r.rmk;
         return `<li class="row rowlink${isHl ? ' hl' : ''}" data-route="${esc(routeKeyFor(g, r.route, r.dir))}" data-hl="${esc(r.route + '|' + r.dir)}">
           <span class="badge ${COC[r.co]}">${esc(r.route)}</span>
-          <span class="dest">${esc(r.dest || '')}<div class="sub">${singleCo ? (r.rmk ? esc(r.rmk) : '') : esc(CO[r.co]) + (r.rmk ? ' · ' + esc(r.rmk) : '')}</div></span>
+          <span class="dest">${esc(r.dest || '')}<div class="sub">${singleCo ? (rmk ? esc(rmk) : '') : esc(CO[r.co]) + (rmk ? ' · ' + esc(rmk) : '')}</div></span>
           <span class="etas">${chips(r)}</span>
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.route + '|' + r.dir)}" data-gk="${esc(g.key)}" data-dest="${esc(r.dest || '')}" aria-pressed="${on}" aria-label="${on ? '取消收藏' : '收藏班次'}">★</button>
         </li>`;
@@ -2645,7 +2653,7 @@
   const gmapWalk = (a, b) =>
     `https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travelmode=walking`;
 
-  const walkLabel = w => w ? `${fmtDist(w.m)} / 約 ${walkMin(w)} 分鐘` : '—';
+  const walkLabel = w => w ? `${fmtDist(w.m)} · ${walkMin(w)} 分鐘` : '—';
   const walkTimeText = w => w ? `約 ${walkMin(w)} 分鐘` : '';
 
   /* ---------- settings ---------- */
@@ -3667,7 +3675,7 @@
 
     const stopRow = g => {
       const d = groupDist(g);
-      return `<button class="hit" data-g="${esc(g.key)}">
+      return `<button class="hit stophit" data-g="${esc(g.key)}">
           <span class="co ${COC[g.co]}">${CO[g.co]}</span>
           <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
           ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
@@ -3842,7 +3850,7 @@
       }).join('')}</div>` : '';
     const stopHtml = stops.length ? `<div class="sec-title">車站</div><div class="group">${stops.map(g => {
         const d = groupDist(g);
-        return `<button class="hit" data-g="${esc(g.key)}">
+        return `<button class="hit stophit" data-g="${esc(g.key)}">
             <span class="co ${COC[g.co]}">${CO[g.co]}</span>
             <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
             ${d != null ? `<span class="d">${fmtDist(d)}</span>` : ''}
@@ -3879,7 +3887,7 @@
     const scored = GROUPS.map(g => [groupDist(g), g]).filter(([d]) => d != null);
     scored.sort((a, b) => a[0] - b[0]);
     box.innerHTML = `<div class="sec-title">最近嘅站</div><div class="group">${scored.slice(0, limit || 12).map(([d, g]) => `
-      <button class="hit" data-g="${esc(g.key)}">
+      <button class="hit stophit" data-g="${esc(g.key)}">
         <span class="co ${COC[g.co]}">${CO[g.co]}</span>
         <span class="t"><div class="n">${esc(g.name)}${dirTag(g)}</div><div class="s">${esc(routeSummary(g))}</div></span>
         <span class="d">${fmtDist(d)}</span>
@@ -3956,7 +3964,7 @@
       return `<div class="hit statichit${here && g.key === here ? ' here' : ''}" data-row="${k}">
           <span class="co num">${k + 1}</span>
           <button class="t linkish" data-g="${esc(g.key)}"><div class="n">${esc(g.name)}${!isVar && n === nearIdx ? ' <span class="nearest">最近</span>' : ''}${dm != null ? ` <span class="dist">${fmtDist(dm)}</span>` : ''}</div></button>
-          ${isVar ? '' : `<span class="fare" data-fare-i="${n}"></span><span class="dur"><span data-dur="${n}">…</span><span class="from" data-from="${n}"></span></span>`}
+          ${isVar ? '' : `<span class="pmeta"><span class="fare" data-fare-i="${n}"></span><span class="dur"><span data-dur="${n}">…</span><span class="from" data-from="${n}"></span></span></span>`}
           <button class="pin ${on ? 'on' : ''}" data-trip="${esc(r.r + '|' + r.b)}" data-gk="${esc(g.key)}" data-dest="${esc(r.d || '')}" aria-pressed="${on}" aria-label="${on ? '取消收藏' : '收藏班次'}">★</button>
         </div>`;
     }).join('');
