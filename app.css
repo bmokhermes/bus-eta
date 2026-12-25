@@ -778,3 +778,34 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
   .statichit .pmeta .dur{min-width:0; flex-direction:row; align-items:baseline; gap:4px}
   .statichit .pin{grid-column:3; grid-row:1 / span 2; align-self:center}
 }
+
+/* v230 review：站點地圖彈窗（OSM 互動／Google iframe，review 期可喺彈窗內切換） */
+.ms{border:0; padding:0; margin:auto auto 0; background:var(--card); color:var(--ink);
+  width:min(100vw,560px); max-width:100%; max-height:92dvh;
+  border-radius:var(--radius) var(--radius) 0 0; box-shadow:var(--sticky-shadow); overflow:hidden}
+.ms::backdrop{background:rgba(8,16,24,.55)}
+.ms-head{display:flex; align-items:center; gap:8px; padding:10px 12px 8px; border-bottom:1px solid var(--line); position:relative}
+.ms-grip{position:absolute; top:5px; left:50%; transform:translateX(-50%); width:36px; height:4px; border-radius:99px; background:var(--line)}
+.ms-txt{flex:1; min-width:0; padding-top:6px}
+.ms-txt b{display:block; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ms-txt span{display:block; font-size:var(--fs-mini); color:var(--ink2); font-variant-numeric:tabular-nums}
+.ms-switch{display:flex; border:1px solid var(--line); border-radius:99px; overflow:hidden; flex:0 0 auto; margin-top:6px}
+.ms-switch button{border:0; background:transparent; color:var(--ink2); font:600 var(--fs-mini)/1.4 inherit; padding:4px 8px; cursor:pointer}
+.ms-switch button.on{background:var(--accent-soft); color:var(--accent-ink)}
+.ms-close{flex:0 0 auto; width:44px; height:44px; border:0; background:none; color:var(--ink2); font-size:18px; cursor:pointer; margin-top:6px}
+.ms-body{position:relative; height:min(58dvh,420px); background:var(--bg)}
+.ms-pane, .ms-view, .ms-tiles{position:absolute; inset:0; overflow:hidden}
+.ms-view{touch-action:none; cursor:grab}
+.ms-view:active{cursor:grabbing}
+.ms-mark{position:absolute; top:0; left:0; width:24px; height:32px; pointer-events:none; filter:drop-shadow(0 2px 4px rgba(0,0,0,.3))}
+.ms-mark svg{width:24px; height:32px; fill:var(--co-kmb)}
+.ms-zoom{position:absolute; right:10px; bottom:26px; display:flex; flex-direction:column; gap:6px}
+.ms-zoom button{width:44px; height:44px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); font-size:20px; cursor:pointer}
+.ms-attr{position:absolute; left:8px; bottom:4px; font-size:var(--fs-mini); color:var(--ink2); background:color-mix(in srgb,var(--card) 82%,transparent); padding:1px 5px; border-radius:4px}
+.ms-iframe{width:100%; height:100%; border:0; display:block}
+.ms-iframe[hidden]{display:none}
+.ms-gmpin{position:absolute; left:50%; top:50%; transform:translate(-50%,-100%); width:24px; height:32px; pointer-events:none; filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
+.ms-gmpin svg{width:24px; height:32px; fill:var(--co-kmb)}
+.ms-foot{display:flex; gap:8px; align-items:center; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); border-top:1px solid var(--line)}
+.ms-foot .pill{flex:1; text-align:center; min-height:44px; display:grid; place-items:center}
+.ms-copy{min-height:44px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:var(--radius); padding:0 12px; font:inherit; font-size:var(--fs-mini); cursor:pointer}

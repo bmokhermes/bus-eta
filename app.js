@@ -20,7 +20,7 @@
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
   const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
-  const BUILD = 'v229';
+  const BUILD = 'v230';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -940,20 +940,24 @@
     return `<span class="geoline">${bits.join('')}</span>`;
   }
 
-  /** Google Maps universal link for a stop group (centroid of its platforms). */
-  function mapLink(g) {
+  /** 站組嘅中心座標（多个月台取平均），地圖彈窗同 Google Maps 連結共用。 */
+  function mapPoint(g) {
     let lat = 0, lon = 0, n = 0;
     for (const i of g.members) {
       const s = STOPS[i];
       if (!s[4]) continue;
       lat += s[4]; lon += s[5]; n++;
     }
-    if (!n) return '';
-    return `https://www.google.com/maps/search/?api=1&query=${(lat / n).toFixed(6)}%2C${(lon / n).toFixed(6)}`;
+    return n ? { lat: lat / n, lon: lon / n } : null;
+  }
+  /** Google Maps universal link for a stop group (centroid of its platforms). */
+  function mapLink(g) {
+    const p = mapPoint(g);
+    return p ? `https://www.google.com/maps/search/?api=1&query=${p.lat.toFixed(6)}%2C${p.lon.toFixed(6)}` : '';
   }
   const mapBtn = g => {
-    const u = mapLink(g);
-    return u ? `<a class="mapbtn" href="${u}" target="_blank" rel="noopener" aria-label="喺 Google 地圖睇位置">
+    const u = mapLink(g), p = mapPoint(g);
+    return u ? `<a class="mapbtn" href="${u}" data-map="${p.lat.toFixed(6)},${p.lon.toFixed(6)}" data-name="${esc(g.name)}" target="_blank" rel="noopener" aria-label="喺地圖睇 ${esc(g.name)} 位置">
       <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M12 2.2c-3.9 0-7 3.1-7 7 0 5.2 7 12.6 7 12.6s7-7.4 7-12.6c0-3.9-3.1-7-7-7zm0 9.6a2.6 2.6 0 110-5.2 2.6 2.6 0 010 5.2z" fill="currentColor"/></svg>地圖</a>` : '';
   };
   const labels = r => (r.co === 'C' && r.b === 'I')
@@ -4767,6 +4771,168 @@
       $view.innerHTML = '<div class="empty"><b>載入失敗</b>請連上網絡再開一次。</div>';
     }
   }
+
+  /* ================= v230 review：站點地圖彈窗（OSM 互動／Google iframe，review 期可切換） ================= */
+  const MS_TILE = 256;
+  const msState = { lat: 0, lon: 0, z: 16, cx: 0, cy: 0, mode: 'osm', tileKey: '', pointers: new Map() };
+  const msWorld = (lat, lon, z) => {
+    const s = MS_TILE * (1 << z);
+    return { x: (lon + 180) / 360 * s, y: (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * s };
+  };
+  const msTileUrl = (z, x, y) => matchMedia('(prefers-color-scheme: dark)').matches
+    ? `https://a.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`
+    : `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+
+  function msEnsure() {
+    if (document.getElementById('mapsheet')) return;
+    const d = document.createElement('dialog');
+    d.id = 'mapsheet'; d.className = 'ms';
+    d.innerHTML = `
+      <div class="ms-head">
+        <div class="ms-grip" aria-hidden="true"></div>
+        <div class="ms-txt"><b id="ms-name"></b><span id="ms-coord"></span></div>
+        <div class="ms-switch" role="group" aria-label="地圖模式（review 切換）">
+          <button type="button" data-msmode="osm">OSM</button>
+          <button type="button" data-msmode="gm">Google</button>
+        </div>
+        <button type="button" id="ms-close" class="ms-close" aria-label="關閉地圖">✕</button>
+      </div>
+      <div class="ms-body">
+        <div class="ms-pane" id="ms-osm">
+          <div class="ms-view" id="ms-viewport"><div class="ms-tiles" id="ms-tiles"></div>
+            <div class="ms-mark" id="ms-mark"><svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12c0 8.5 12 20 12 20s12-11.5 12-20C24 5.4 18.6 0 12 0zm0 16a4 4 0 110-8 4 4 0 010 8z"/></svg></div>
+          </div>
+          <div class="ms-zoom"><button type="button" id="ms-in" aria-label="放大">＋</button><button type="button" id="ms-out" aria-label="縮細">−</button></div>
+          <div class="ms-attr">© OpenStreetMap contributors · © CARTO</div>
+        </div>
+        <iframe class="ms-iframe" id="ms-iframe" title="Google 地圖" loading="lazy" referrerpolicy="no-referrer-when-downgrade" hidden></iframe>
+        <div class="ms-gmpin" id="ms-gmpin" hidden aria-hidden="true"><svg viewBox="0 0 24 32"><path d="M12 0C5.4 0 0 5.4 0 12c0 8.5 12 20 12 20s12-11.5 12-20C24 5.4 18.6 0 12 0zm0 16a4 4 0 110-8 4 4 0 010 8z"/></svg></div>
+      </div>
+      <div class="ms-foot">
+        <a id="ms-ext" class="pill" target="_blank" rel="noopener">開 Google Maps 導航</a>
+        <button type="button" id="ms-copy" class="ms-copy">複製座標</button>
+      </div>`;
+    document.body.appendChild(d);
+    const vp = d.querySelector('#ms-viewport');
+    vp.addEventListener('pointerdown', e => {
+      if (e.target.closest('button')) return;
+      vp.setPointerCapture(e.pointerId);
+      msState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    });
+    vp.addEventListener('pointermove', e => {
+      const prev = msState.pointers.get(e.pointerId);
+      if (!prev) return;
+      msState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (msState.pointers.size !== 1) return;
+      msState.cx -= e.clientX - prev.x; msState.cy -= e.clientY - prev.y;
+      msRender();
+    });
+    const up = e => msState.pointers.delete(e.pointerId);
+    vp.addEventListener('pointerup', up); vp.addEventListener('pointercancel', up);
+    d.querySelector('#ms-in').onclick = () => msZoom(1);
+    d.querySelector('#ms-out').onclick = () => msZoom(-1);
+    d.querySelector('#ms-close').onclick = () => d.close();
+    d.addEventListener('click', e => {
+      if (e.target === d) d.close();                    /* 撳背景關 */
+      const m = e.target.closest('[data-msmode]');
+      if (m) msMode(m.dataset.msmode);
+    });
+    d.addEventListener('close', () => {                 /* 關咗就停 iframe 下載 */
+      d.querySelector('#ms-iframe').src = '';
+      msState.pointers.clear();
+    });
+    d.querySelector('#ms-copy').onclick = async () => {
+      const txt = `${msState.lat.toFixed(6)}, ${msState.lon.toFixed(6)}`;
+      try { await navigator.clipboard.writeText(txt); } catch (_) {
+        const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta);
+        ta.select(); document.execCommand('copy'); ta.remove();
+      }
+      const b = d.querySelector('#ms-copy'), old = b.textContent;
+      b.textContent = '已複製'; setTimeout(() => { b.textContent = old; }, 1500);
+    };
+    const darkMq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+    if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', () => {
+      msState.tileKey = ''; if (d.open && msState.mode === 'osm') msRender();
+    });
+    window.addEventListener('resize', () => { if (d.open && msState.mode === 'osm') msRender(); });
+  }
+
+  function msRender() {
+    const d = document.getElementById('mapsheet'); if (!d || d.hidden) return;
+    const v = d.querySelector('#ms-viewport');
+    const w = v.clientWidth || 320, h = v.clientHeight || 320;
+    const ax = Math.floor(msState.cx / MS_TILE), ay = Math.floor(msState.cy / MS_TILE);
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const key = `${msState.z}/${ax}/${ay}/${dark}`;
+    d.querySelector('.ms-attr').textContent = dark
+      ? '© OpenStreetMap contributors · © CARTO' : '© OpenStreetMap contributors';
+    const tiles = d.querySelector('#ms-tiles');
+    if (key !== msState.tileKey) {
+      msState.tileKey = key;
+      const n = 1 << msState.z, frag = document.createDocumentFragment();
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+        const x = ax + i, y = ay + j;
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        const img = new Image();
+        img.src = msTileUrl(msState.z, x, y);
+        img.alt = ''; img.width = MS_TILE; img.height = MS_TILE; img.draggable = false;
+        img.style.cssText = `position:absolute;left:${i * MS_TILE}px;top:${j * MS_TILE}px`;
+        frag.appendChild(img);
+      }
+      tiles.replaceChildren(frag);
+    }
+    tiles.style.transform = `translate(${ax * MS_TILE - msState.cx + w / 2}px,${ay * MS_TILE - msState.cy + h / 2}px)`;
+    const p = msWorld(msState.lat, msState.lon, msState.z);
+    d.querySelector('#ms-mark').style.transform = `translate(${p.x - msState.cx + w / 2 - 12}px,${p.y - msState.cy + h / 2 - 30}px)`;
+  }
+
+  function msZoom(dz) {
+    const z = Math.max(13, Math.min(19, msState.z + dz));
+    if (z === msState.z) return;
+    const f = Math.pow(2, z - msState.z);
+    msState.z = z; msState.cx *= f; msState.cy *= f; msState.tileKey = '';
+    msRender();
+  }
+
+  function msMode(mode) {
+    const d = document.getElementById('mapsheet'); if (!d) return;
+    msState.mode = mode === 'gm' ? 'gm' : 'osm';
+    try { sessionStorage.setItem('buseta.msmode', msState.mode); } catch (_) {}
+    d.querySelectorAll('[data-msmode]').forEach(b => b.classList.toggle('on', b.dataset.msmode === msState.mode));
+    const gm = msState.mode === 'gm', frame = d.querySelector('#ms-iframe');
+    d.querySelector('#ms-osm').hidden = gm;
+    frame.hidden = !gm;
+    d.querySelector('#ms-gmpin').hidden = !gm;
+    if (gm) frame.src = `https://maps.google.com/maps?q=${msState.lat.toFixed(6)},${msState.lon.toFixed(6)}&z=16&output=embed`;
+    else { frame.src = ''; msRender(); }
+  }
+
+  function openMapSheet(lat, lon, name) {
+    msEnsure();
+    const d = document.getElementById('mapsheet');
+    msState.lat = lat; msState.lon = lon;
+    msState.z = 16;
+    const p = msWorld(lat, lon, msState.z);
+    msState.cx = p.x; msState.cy = p.y; msState.tileKey = '';
+    d.querySelector('#ms-name').textContent = name || '車站位置';
+    d.querySelector('#ms-coord').textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    d.querySelector('#ms-ext').href = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)}%2C${lon.toFixed(6)}`;
+    const qMode = new URLSearchParams(location.search).get('map');
+    let saved = null;
+    try { saved = sessionStorage.getItem('buseta.msmode'); } catch (_) {}
+    if (!d.open) d.showModal();
+    msMode(qMode || saved || 'osm');
+  }
+
+  /* 唯一委託入口：所有站點「地圖」掣（P3／P4）都彈出；修改鍵／中鍵仍照原本開新分頁 */
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('a.mapbtn[data-map]');
+    if (!b || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+    const [lat, lon] = b.dataset.map.split(',').map(Number);
+    if (!isFinite(lat) || !isFinite(lon)) return;
+    e.preventDefault();
+    openMapSheet(lat, lon, b.dataset.name || '');
+  });
 
   boot();
 })();
