@@ -20,7 +20,7 @@
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
   const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
-  const BUILD = 'v228';
+  const BUILD = 'v229';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -3955,6 +3955,9 @@
       const out = base.filter(x => keep.has(x.i));
       return out.length >= 2 ? out : base;
     })();
+    /* 捷徑卡嘅 data-jump 要係 mainItems（而家畫出嚟嗰份站表）嘅索引，唔係 r.p 索引：
+       主線有 schE.st 過濾嗰陣兩者可以唔同，否則跳轉會指錯行／超界。 */
+    const jumpIdx = nearIdx >= 0 ? mainItems.findIndex(x => x.i === r.p[nearIdx]) : -1;
     const rowsHtml = (items, isVar) => items.map((it, k) => {
       const i = it.i, n = it.n;
       const g = STOP_GROUP[i];
@@ -3990,7 +3993,7 @@
         const wm = dm != null ? walkEst(dm) : null;
         const on = isTripSaved(g.key, r.r, r.b);
         return `<div class="njcard">
-          <button class="njbody" id="nearjump" data-jump="${nearIdx}" aria-label="跳去最近嘅站（第 ${nearIdx + 1} 站）">
+          <button class="njbody" id="nearjump" data-jump="${jumpIdx}" aria-label="跳去最近嘅站（第 ${jumpIdx >= 0 ? jumpIdx + 1 : nearIdx + 1} 站）">
             <span class="jrow1"><span class="jtag">最近嘅站</span></span>
             <span class="jrow2"><b>#${nearIdx + 1}</b><span class="jname">${esc(g.name)}</span><span class="jetas" id="njchips"></span></span>
             <span class="jrow3">${dm != null ? `距離 ${fmtDist(dm)}。` : ''}${wm ? `步行約 ${wm} 分鐘` : ''}</span>
@@ -4051,15 +4054,28 @@
     else if (mark) mark.scrollIntoView({ block: 'center' });
     const jump = document.getElementById('nearjump');
     if (jump) jump.onclick = () => {
-      const row = $view.querySelector(`.statichit[data-row="${jump.dataset.jump}"]`);
+      let rowIdx = +jump.dataset.jump;
+      /* 最近站只喺特別班次走線出現：先切去嗰個分頁，再搵返嗰行 */
+      if (rowIdx < 0 && nearIdx >= 0) {
+        const vi = spList.findIndex(x => (x.st || []).includes(r.p[nearIdx]));
+        const tab = vi >= 0 && document.querySelector(`#rtvar .subtab[data-vi="${vi}"]`);
+        if (tab) {
+          tab.click();
+          const wantKey = STOP_GROUP[r.p[nearIdx]] && STOP_GROUP[r.p[nearIdx]].key;
+          rowIdx = [...document.querySelectorAll('#rtgroup .statichit')].findIndex(x => x.querySelector('.t.linkish')?.dataset.g === wantKey);
+        }
+      }
+      const row = rowIdx >= 0 ? $view.querySelector(`.statichit[data-row="${rowIdx}"]`) : null;
       if (!row) return;
+      const sv = $view.querySelector('.stickvar');
+      if (sv && sv._setTop) sv._setTop();      /* 跳轉前重算兩層貼頂高度，避免字體／換行令 offset 漂移 */
       /* scrollIntoView 喺呢個版面會停喺半路（實測只到 210px），所以自己計目標位置：
-         站行頂 - 頂部固定區高度（冇凍結就照舊 160px） */
+         站行頂 - 頂部固定區高度（包埋子分頁 .stickvar） */
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const y = row.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - p4TopOffset();
       /* behavior:'smooth' 喺部分 WebView／headless 完全冇效（實測唔動），所以即時跳，靠高亮話畀用戶知跳咗去邊 */
       window.scrollTo({ top: Math.max(0, Math.min(y, max)), behavior: 'auto' });
-      p4Flash = { k: r.k, n: +jump.dataset.jump };
+      p4Flash = { k: r.k, n: rowIdx };
       row.classList.add('flash');          // 留住；離開呢一頁（或轉路線）才清
     };
     applyP4StickyTop();
@@ -4225,11 +4241,13 @@
     return h;
   }
 
-  /** 站行要顯示喺頂部固定區之下：冇凍結照舊 160px，有凍結就按實際高度計。 */
+  /** 站行要顯示喺頂部固定區之下：計埋子分頁 .stickvar（主線／特別班次 chips）嘅高度。 */
   function p4TopOffset() {
     const stick = document.querySelector('.sticktop');
     if (!stick) return 160;
-    return Math.round(p4TopbarPx() + stick.getBoundingClientRect().height + 8);
+    const sv = document.querySelector('.stickvar');
+    return Math.round(p4TopbarPx() + stick.getBoundingClientRect().height
+      + (sv ? sv.getBoundingClientRect().height : 0) + 8);
   }
 
   /** P4：返回列＋路線卡＋最近站捷徑卡一齊凍結喺頂 bar 下面，站列自己捲。 */
@@ -4248,7 +4266,9 @@
       wrap.style.setProperty('--var-top', Math.round(p4TopbarPx() + (stick ? stick.getBoundingClientRect().height : 0)) + 'px');
     };
     setTop();
-    window.addEventListener('resize', setTop, { once: true });
+    wrap._setTop = setTop;
+    window.addEventListener('resize', setTop);
+    if (window.ResizeObserver && stick) new ResizeObserver(setTop).observe(stick);
   }
 
   function applyP4StickyTop() {
