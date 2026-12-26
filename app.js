@@ -20,7 +20,7 @@
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
   const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
-  const BUILD = 'v231';
+  const BUILD = 'v232';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -4774,7 +4774,7 @@
 
   /* ================= v230 review：站點地圖彈窗（OSM 互動／Google iframe，review 期可切換） ================= */
   const MS_TILE = 256;
-  const msState = { lat: 0, lon: 0, z: 16, cx: 0, cy: 0, mode: 'osm', tileKey: '', pointers: new Map() };
+  const msState = { lat: 0, lon: 0, z: 16, cx: 0, cy: 0, mode: 'osm', tileKey: '', pointers: new Map(), loadGen: 0, queue: [], active: 0 };
   const msWorld = (lat, lon, z) => {
     const s = MS_TILE * (1 << z);
     return { x: (lon + 180) / 360 * s, y: (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * s };
@@ -4857,7 +4857,30 @@
     if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', () => {
       msState.tileKey = ''; if (d.open && msState.mode === 'osm') msRender();
     });
+    if (window.ResizeObserver) new ResizeObserver(() => { if (d.open && msState.mode === 'osm') msRender(); }).observe(vp);
     window.addEventListener('resize', () => { if (d.open && msState.mode === 'osm') msRender(); });
+  }
+
+  /* iOS Safari 對單一 host 並連數有上限，一次過落 18 張圖磚會靜默失敗 → 最多 4 條並行＋失敗重試 */
+  function msPump() {
+    while (msState.active < 4 && msState.queue.length) {
+      const item = msState.queue.shift();
+      const [img, gen, tries] = item;
+      if (!img.isConnected || gen !== msState.loadGen) continue;
+      msState.active++;
+      img.onload = () => { msState.active--; msPump(); };
+      img.onerror = () => {
+        msState.active--;
+        if (tries < 2 && img.isConnected && gen === msState.loadGen) {
+          setTimeout(() => {
+            if (img.isConnected && gen === msState.loadGen) {
+              msState.queue.unshift([img, gen, tries + 1]); msPump();
+            }
+          }, 300 * (tries + 1));
+        } else msPump();
+      };
+      img.src = img.dataset.src + (tries ? `?_r=${tries}` : '');
+    }
   }
 
   function msRender() {
@@ -4872,19 +4895,23 @@
     const tiles = d.querySelector('#ms-tiles');
     if (key !== msState.tileKey) {
       msState.tileKey = key;
+      msState.loadGen++;
+      msState.queue = [];
       const n = 1 << msState.z, frag = document.createDocumentFragment();
       for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
         const x = tx + i, y = ty + j;
         if (x < 0 || y < 0 || x >= n || y >= n) continue;
         for (const src of msTileUrls(msState.z, x, y)) {
           const img = new Image();
-          img.src = src;
+          img.dataset.src = src;
           img.alt = ''; img.width = MS_TILE; img.height = MS_TILE; img.draggable = false;
           img.style.cssText = `position:absolute;left:${i * MS_TILE}px;top:${j * MS_TILE}px`;
+          msState.queue.push([img, msState.loadGen, 0]);
           frag.appendChild(img);
         }
       }
       tiles.replaceChildren(frag);
+      msPump();
     }
     tiles.style.transform = `translate(${tx * MS_TILE - msState.cx + w / 2}px,${ty * MS_TILE - msState.cy + h / 2}px)`;
     const p = msWorld(msState.lat, msState.lon, msState.z);
@@ -4927,6 +4954,7 @@
     try { saved = sessionStorage.getItem('buseta.msmode'); } catch (_) {}
     if (!d.open) d.showModal();
     msMode(qMode || saved || 'osm');
+    requestAnimationFrame(() => { if (d.open && msState.mode === 'osm') msRender(); });
   }
 
   /* 唯一委託入口：所有站點「地圖」掣（P3／P4）都彈出；修改鍵／中鍵仍照原本開新分頁 */
