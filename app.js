@@ -20,7 +20,7 @@
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
   const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
-  const BUILD = 'v233';
+  const BUILD = 'v234';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -32,7 +32,7 @@
   let geoTryAt = 0, geoFixBusy = null;   // 上次試定位嘅時間（成功經 setGeo／失敗經 autoGeo 更新，只用嚟 throttle）
   let PLACES = null, STOP_NAMES = [], STOP_PTS = [];
   const GMB_BY_ID = new Map();          // "route_id|route_seq" → route key（小巴 ETA 只回 id）
-  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, wakeLock: false, skin: 'default', airportLines: true };
+  const PREF_DEFAULTS = { groupDirs: true, weather: true, swapTrip: true, showFare: true, walkSpeed: 1.0, interchangeM: 500, boardM: 1000, alightM: 1000, placeM: 450, placeOn: true, wakeLock: false, skin: 'default', airportLines: true, gmKey: '' };
   let prefs = { ...PREF_DEFAULTS };
   /** 機場／口岸線（A／E／NA）：由 prefs.airportLines 開關決定入唔入路線規劃。
    *  入嘅時候排最低：普通線（0）→ A／E（1）→ NA 通宵（2）。 */
@@ -2676,6 +2676,11 @@
         ${row('wakeLock', '等車唔熄屏', '車站頁下一班車 3 分鐘內到達時螢幕保持亮住，1 分鐘內到達會震一次。預設熄')}
         ${row('airportLines', '路線規劃包含機場線', 'A／E／NA（機場、東涌、口岸）線都會計入路線規劃，但排最低：A／E 之後到 NA 通宵線。熄咗就唔計（目的地本身係機場／口岸例外）')}
         <div class="setrow">
+          <div class="grow"><div class="setlabel">Google 地圖內嵌路線（API key）</div>
+            <div class="meta">填入受網域限制（bmokhermes.github.io／bmokpy.github.io）嘅 Maps Embed API key，地圖彈窗可直接顯示「由我位置 → 車站」步行路線；留空就用免 key 單點地圖＋按掣開 Google Maps 導航。key 只存喺本機瀏覽器</div></div>
+          <input id="gmkey" class="numinput keyinput" type="password" autocomplete="off" spellcheck="false" aria-label="Google Maps Embed API key" value="${esc(prefs.gmKey || '')}">
+        </div>
+        <div class="setrow">
           <div class="grow"><div class="setlabel">設計風格</div>
             <div class="meta">預設＝本來嘅青色圓潤風；Chase＝Chase Blue + Open Sans + 細圓角、hairline 邊框；Wise＝Wise 綠 + Inter</div></div>
           <select id="skin" class="numinput">${[['default', '預設'], ['chase', 'Chase'], ['wise', 'Wise']]
@@ -2799,6 +2804,10 @@
     const wsReset = document.getElementById('ws-reset');
     if (wsReset) wsReset.onclick = () => {
       prefs.walkSpeed = 1.0; writePrefs(); renderSettings();
+    };
+    const gmKey = document.getElementById('gmkey');
+    if (gmKey) gmKey.onchange = () => {
+      prefs.gmKey = gmKey.value.trim(); writePrefs();
     };
   }
 
@@ -4772,8 +4781,8 @@
     }
   }
 
-  /* ================= v233：站點地圖彈窗（Google Maps iframe，冇自加 pin） ================= */
-  const msState = { lat: 0, lon: 0 };
+  /* ================= v234：站點地圖彈窗（Google Maps iframe：單點／由我位置步行路線） ================= */
+  const msState = { lat: 0, lon: 0, view: 'place' };
 
   function msEnsure() {
     if (document.getElementById('mapsheet')) return;
@@ -4782,19 +4791,27 @@
     d.innerHTML = `
       <div class="ms-head">
         <div class="ms-grip" aria-hidden="true"></div>
-        <div class="ms-txt"><b id="ms-name"></b><span id="ms-coord"></span></div>
+        <div class="ms-txt"><b id="ms-name"></b><span id="ms-coord"></span><span id="ms-walk"></span></div>
+        <div class="ms-switch" id="ms-switch" role="group" aria-label="地圖顯示" hidden>
+          <button type="button" data-msview="dir">路線</button>
+          <button type="button" data-msview="place">位置</button>
+        </div>
         <button type="button" id="ms-close" class="ms-close" aria-label="關閉地圖">✕</button>
       </div>
       <div class="ms-body">
         <iframe class="ms-iframe" id="ms-iframe" title="Google 地圖" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
       </div>
       <div class="ms-foot">
-        <a id="ms-ext" class="pill" target="_blank" rel="noopener">開 Google Maps 導航</a>
+        <a id="ms-ext" class="pill" target="_blank" rel="noopener">由我位置行去呢站</a>
         <button type="button" id="ms-copy" class="ms-copy">複製座標</button>
       </div>`;
     document.body.appendChild(d);
     d.querySelector('#ms-close').onclick = () => d.close();
-    d.addEventListener('click', e => { if (e.target === d) d.close(); });   /* 撳背景關 */
+    d.addEventListener('click', e => {
+      if (e.target === d) d.close();                    /* 撳背景關 */
+      const m = e.target.closest('[data-msview]');
+      if (m) msSetView(m.dataset.msview);
+    });
     d.addEventListener('close', () => { d.querySelector('#ms-iframe').src = ''; });  /* 關咗停 iframe */
     d.querySelector('#ms-copy').onclick = async () => {
       const txt = `${msState.lat.toFixed(6)}, ${msState.lon.toFixed(6)}`;
@@ -4807,15 +4824,35 @@
     };
   }
 
+  function msSetView(view) {
+    const d = document.getElementById('mapsheet'); if (!d) return;
+    const key = (prefs.gmKey || '').trim();
+    msState.view = view === 'dir' && key && geo ? 'dir' : 'place';
+    d.querySelectorAll('[data-msview]').forEach(b => b.classList.toggle('on', b.dataset.msview === msState.view));
+    const frame = d.querySelector('#ms-iframe');
+    if (msState.view === 'dir') {
+      frame.src = `https://www.google.com/maps/embed/v1/directions?key=${encodeURIComponent(key)}&origin=${geo.lat.toFixed(6)},${geo.lon.toFixed(6)}&destination=${msState.lat.toFixed(6)},${msState.lon.toFixed(6)}&mode=walking`;
+    } else {
+      frame.src = `https://maps.google.com/maps?q=${msState.lat.toFixed(6)},${msState.lon.toFixed(6)}&z=16&output=embed`;
+    }
+  }
+
   function openMapSheet(lat, lon, name) {
     msEnsure();
     const d = document.getElementById('mapsheet');
     msState.lat = lat; msState.lon = lon;
     d.querySelector('#ms-name').textContent = name || '車站位置';
     d.querySelector('#ms-coord').textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
-    d.querySelector('#ms-ext').href = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)}%2C${lon.toFixed(6)}`;
+    const dm = geo ? dist(geo, { lat, lon }) : null;
+    d.querySelector('#ms-walk').textContent = dm == null ? '未取得定位' : `你距離 ${fmtDist(dm)} · 步行約 ${walkEst(dm)} 分鐘`;
+    const ext = d.querySelector('#ms-ext');
+    ext.href = geo ? gmapWalk(geo, { lat, lon })
+      : `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)}%2C${lon.toFixed(6)}`;
+    ext.textContent = geo ? '由我位置行去呢站' : '開 Google Maps 導航';
+    const canDir = !!(prefs.gmKey || '').trim() && !!geo;
+    d.querySelector('#ms-switch').hidden = !canDir;
     if (!d.open) d.showModal();
-    d.querySelector('#ms-iframe').src = `https://maps.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}&z=16&output=embed`;
+    msSetView(canDir ? 'dir' : 'place');
   }
 
   /* 唯一委託入口：所有站點「地圖」掣（P3／P4）都彈出；修改鍵／中鍵仍照原本開新分頁 */

@@ -485,6 +485,7 @@ li.sechead .sc-n{font-weight:500;font-size:11px}
 #plist .pairhit .t .pfee{font-size:11.5px; opacity:.85}
 
 select.numinput{font-size:14px;padding:6px 8px;min-width:96px}
+.keyinput{width:140px; font-size:var(--fs-mini); padding:6px 8px}
 .paidtag{font-weight:600;color:var(--paid)}
 .paidtag.free{color:var(--ok)}
 .setrow-flex{display:flex;gap:6px;align-items:center}
@@ -789,6 +790,10 @@ html[data-skin="wise"]{ --seg-bg:#e2f6d5; --seg-thumb:#ffffff; --seg-radius:999p
 .ms-txt{flex:1; min-width:0; padding-top:6px}
 .ms-txt b{display:block; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .ms-txt span{display:block; font-size:var(--fs-mini); color:var(--ink2); font-variant-numeric:tabular-nums}
+.ms-switch{display:flex; flex:0 0 auto; border:1px solid var(--line); border-radius:99px; overflow:hidden; margin-top:6px}
+.ms-switch[hidden]{display:none}
+.ms-switch button{border:0; background:transparent; color:var(--ink2); font:600 var(--fs-mini)/1.4 inherit; padding:4px 8px; cursor:pointer}
+.ms-switch button.on{background:var(--accent-soft); color:var(--accent-ink)}
 .ms-close{flex:0 0 auto; width:44px; height:44px; border:0; background:none; color:var(--ink2); font-size:18px; cursor:pointer; margin-top:6px}
 .ms-body{position:relative; height:min(58dvh,420px); background:var(--bg)}
 .ms-iframe{width:100%; height:100%; border:0; display:block}
