@@ -20,7 +20,7 @@
   const PREF_KEY = 'buseta.prefs.v1';
   const REFRESH_MS = 15000;
   const GEO_AUTO_MS = 300000;   // autotick／onResume 自動定位嘅最短間隔（手動 ⟳ 強制跳過）
-  const BUILD = 'v230';
+  const BUILD = 'v231';
   // one bus reported twice (two service types / two platforms) lands inside this window
   const DUP_MS = 150000;
 
@@ -4779,9 +4779,12 @@
     const s = MS_TILE * (1 << z);
     return { x: (lon + 180) / 360 * s, y: (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * s };
   };
-  const msTileUrl = (z, x, y) => matchMedia('(prefers-color-scheme: dark)').matches
-    ? `https://a.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`
-    : `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+  /* 唔用 API key：Esri 公有圖磚（淺色 World_Street_Map；深色 Dark_Gray_Base + Reference 標註層）。
+     OSM 官方 tile.openstreetmap.org 會按使用政策 403 擋細 app，Carto dark 要 API key。 */
+  const msTileUrls = (z, x, y) => matchMedia('(prefers-color-scheme: dark)').matches
+    ? [`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`,
+       `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/${z}/${y}/${x}`]
+    : [`https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`];
 
   function msEnsure() {
     if (document.getElementById('mapsheet')) return;
@@ -4803,7 +4806,7 @@
             <div class="ms-mark" id="ms-mark"><svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12c0 8.5 12 20 12 20s12-11.5 12-20C24 5.4 18.6 0 12 0zm0 16a4 4 0 110-8 4 4 0 010 8z"/></svg></div>
           </div>
           <div class="ms-zoom"><button type="button" id="ms-in" aria-label="放大">＋</button><button type="button" id="ms-out" aria-label="縮細">−</button></div>
-          <div class="ms-attr">© OpenStreetMap contributors · © CARTO</div>
+          <div class="ms-attr">Tiles © Esri · © OpenStreetMap contributors</div>
         </div>
         <iframe class="ms-iframe" id="ms-iframe" title="Google 地圖" loading="lazy" referrerpolicy="no-referrer-when-downgrade" hidden></iframe>
         <div class="ms-gmpin" id="ms-gmpin" hidden aria-hidden="true"><svg viewBox="0 0 24 32"><path d="M12 0C5.4 0 0 5.4 0 12c0 8.5 12 20 12 20s12-11.5 12-20C24 5.4 18.6 0 12 0zm0 16a4 4 0 110-8 4 4 0 010 8z"/></svg></div>
@@ -4861,27 +4864,29 @@
     const d = document.getElementById('mapsheet'); if (!d || d.hidden) return;
     const v = d.querySelector('#ms-viewport');
     const w = v.clientWidth || 320, h = v.clientHeight || 320;
-    const ax = Math.floor(msState.cx / MS_TILE), ay = Math.floor(msState.cy / MS_TILE);
+    const tx = Math.floor((msState.cx - w / 2) / MS_TILE), ty = Math.floor((msState.cy - h / 2) / MS_TILE);
+    const cols = Math.ceil(w / MS_TILE) + 1, rows = Math.ceil(h / MS_TILE) + 1;
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-    const key = `${msState.z}/${ax}/${ay}/${dark}`;
-    d.querySelector('.ms-attr').textContent = dark
-      ? '© OpenStreetMap contributors · © CARTO' : '© OpenStreetMap contributors';
+    const key = `${msState.z}/${tx}/${ty}/${cols}/${rows}/${dark}`;
+    d.querySelector('.ms-attr').textContent = 'Tiles © Esri · © OpenStreetMap contributors';
     const tiles = d.querySelector('#ms-tiles');
     if (key !== msState.tileKey) {
       msState.tileKey = key;
       const n = 1 << msState.z, frag = document.createDocumentFragment();
-      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
-        const x = ax + i, y = ay + j;
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        const x = tx + i, y = ty + j;
         if (x < 0 || y < 0 || x >= n || y >= n) continue;
-        const img = new Image();
-        img.src = msTileUrl(msState.z, x, y);
-        img.alt = ''; img.width = MS_TILE; img.height = MS_TILE; img.draggable = false;
-        img.style.cssText = `position:absolute;left:${i * MS_TILE}px;top:${j * MS_TILE}px`;
-        frag.appendChild(img);
+        for (const src of msTileUrls(msState.z, x, y)) {
+          const img = new Image();
+          img.src = src;
+          img.alt = ''; img.width = MS_TILE; img.height = MS_TILE; img.draggable = false;
+          img.style.cssText = `position:absolute;left:${i * MS_TILE}px;top:${j * MS_TILE}px`;
+          frag.appendChild(img);
+        }
       }
       tiles.replaceChildren(frag);
     }
-    tiles.style.transform = `translate(${ax * MS_TILE - msState.cx + w / 2}px,${ay * MS_TILE - msState.cy + h / 2}px)`;
+    tiles.style.transform = `translate(${tx * MS_TILE - msState.cx + w / 2}px,${ty * MS_TILE - msState.cy + h / 2}px)`;
     const p = msWorld(msState.lat, msState.lon, msState.z);
     d.querySelector('#ms-mark').style.transform = `translate(${p.x - msState.cx + w / 2 - 12}px,${p.y - msState.cy + h / 2 - 30}px)`;
   }
